@@ -5,19 +5,23 @@ import com.fusionflux.gravity_api.GravityChangerMod;
 import com.fusionflux.gravity_api.api.GravityChangerAPI;
 import com.fusionflux.gravity_api.util.CompatMath;
 import com.fusionflux.gravity_api.util.RotationUtil;
-import net.minecraft.block.BlockRenderType;
-import net.minecraft.block.BlockState;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.EntityDimensions;
-import net.minecraft.entity.EntityPose;
-import net.minecraft.entity.projectile.ProjectileEntity;
-import net.minecraft.particle.BlockStateParticleEffect;
-import net.minecraft.particle.ParticleTypes;
-import net.minecraft.util.math.*;
-import net.minecraft.util.random.RandomGenerator;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.World;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.particles.BlockParticleOption;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -29,33 +33,40 @@ import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
 
 import java.util.List;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
+import it.unimi.dsi.fastutil.doubles.DoubleList;
+import it.unimi.dsi.fastutil.floats.FloatArraySet;
+import it.unimi.dsi.fastutil.floats.FloatArrays;
+import it.unimi.dsi.fastutil.floats.FloatSet;
 import java.util.Random;
 
 @Mixin(Entity.class)
 public abstract class EntityMixin{
     @Shadow
-    private Vec3d pos;
+    private Vec3 position;
 
     @Shadow
     private EntityDimensions dimensions;
 
     @Shadow
-    private float standingEyeHeight;
+    private float eyeHeight;
 
     @Shadow
-    public double prevX;
+    public double xo;
 
     @Shadow
-    public double prevY;
+    public double yo;
 
     @Shadow
-    public double prevZ;
+    public double zo;
 
     @Shadow
     public abstract double getX();
 
     @Shadow
-    public abstract Vec3d getEyePos();
+    public abstract Vec3 getEyePosition();
 
     @Shadow
     public abstract double getY();
@@ -64,7 +75,7 @@ public abstract class EntityMixin{
     public abstract double getZ();
 
     @Shadow
-    public World world;
+    public Level level;
 
     @Shadow
     public abstract int getBlockX();
@@ -73,90 +84,70 @@ public abstract class EntityMixin{
     public abstract int getBlockZ();
 
     @Shadow
-    public boolean noClip;
+    public boolean noPhysics;
 
     @Shadow
-    public abstract Vec3d getVelocity();
+    public abstract Vec3 getDeltaMovement();
 
     @Shadow
-    public abstract boolean hasPassengers();
+    public abstract boolean isVehicle();
 
     @Shadow
-    public abstract Box getBoundingBox();
+    public abstract AABB getBoundingBox();
 
     @Shadow
-    public abstract Vec3d getPos();
+    public abstract Vec3 position();
 
 
     @Shadow
-    public abstract boolean isConnectedThroughVehicle(Entity entity);
+    public abstract boolean isPassengerOfSameVehicle(Entity entity);
 
     @Shadow
-    public abstract void addVelocity(double deltaX, double deltaY, double deltaZ);
+    public abstract void push(double deltaX, double deltaY, double deltaZ);
 
     @Shadow
-    protected abstract void tickInVoid();
+    protected abstract void onBelowWorld();
 
     @Shadow
     public abstract double getEyeY();
 
     @Shadow
-    public abstract float getYaw(float tickDelta);
+    public abstract float getViewYRot(float tickDelta);
 
     @Shadow
-    public abstract float getYaw();
+    public abstract float getYRot();
 
     @Shadow
-    public abstract float getPitch();
+    public abstract float getXRot();
 
     @Shadow
-    protected static Vec3d collideWithShapes(Vec3d movement, Box entityBoundingBox, List<VoxelShape> shapes) {
+    protected static Vec3 collideWithShapes(Vec3 movement, AABB entityBoundingBox, List<VoxelShape> shapes) {
         return null;
     }
 
-    @Shadow @Final protected RandomGenerator random;
+    @Shadow @Final protected RandomSource random;
 
     @Inject(
-            method = "calculateBoundingBox",
+            method = "makeBoundingBox",
             at = @At("RETURN"),
             cancellable = true
     )
-    private void inject_calculateBoundingBox(CallbackInfoReturnable<Box> cir) {
+    private void inject_calculateBoundingBox(CallbackInfoReturnable<AABB> cir) {
         Entity entity = ((Entity) (Object) this);
-        if (entity instanceof ProjectileEntity) return;
+        if (entity instanceof Projectile) return;
 
         Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
         if (gravityDirection == Direction.DOWN) return;
 
-        Box box = cir.getReturnValue().offset(this.pos.negate());
-        if (gravityDirection.getDirection() == Direction.AxisDirection.POSITIVE) {
-            box = box.offset(0.0D, -1.0E-6D, 0.0D);
-        }
-        cir.setReturnValue(RotationUtil.boxPlayerToWorld(box, gravityDirection).offset(this.pos));
+        cir.setReturnValue(RotationUtil.boxAroundOrigin(cir.getReturnValue(), this.position, gravityDirection));
     }
 
     @Inject(
-            method = "calculateBoundsForPose",
+            method = "calculateViewVector(FF)Lnet/minecraft/world/phys/Vec3;",
             at = @At("RETURN"),
             cancellable = true
     )
-    private void inject_calculateBoundsForPose(EntityPose pos, CallbackInfoReturnable<Box> cir) {
-        Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
-        if (gravityDirection == Direction.DOWN) return;
-
-        Box box = cir.getReturnValue().offset(this.pos.negate());
-        if (gravityDirection.getDirection() == Direction.AxisDirection.POSITIVE) {
-            box = box.offset(0.0D, -1.0E-6D, 0.0D);
-        }
-        cir.setReturnValue(RotationUtil.boxPlayerToWorld(box, gravityDirection).offset(this.pos));
-    }
-
-    @Inject(
-            method = "getRotationVector(FF)Lnet/minecraft/util/math/Vec3d;",
-            at = @At("RETURN"),
-            cancellable = true
-    )
-    private void inject_getRotationVector(CallbackInfoReturnable<Vec3d> cir) {
+    private void inject_getRotationVector(CallbackInfoReturnable<Vec3> cir) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
         if (gravityDirection == Direction.DOWN) return;
 
@@ -164,7 +155,7 @@ public abstract class EntityMixin{
     }
 
     @Inject(
-            method = "getVelocityAffectingPos",
+            method = "getBlockPosBelowThatAffectsMyMovement",
             at = @At("HEAD"),
             cancellable = true
     )
@@ -172,40 +163,45 @@ public abstract class EntityMixin{
         Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
         if (gravityDirection == Direction.DOWN) return;
 
-        cir.setReturnValue(CompatMath.fastBlockPos(this.pos.add(Vec3d.of(gravityDirection.getVector()).multiply(0.5000001D))));
+        cir.setReturnValue(CompatMath.fastBlockPos(this.position.add(Vec3.atLowerCornerOf(gravityDirection.getNormal()).scale(0.5000001D))));
+    }
+
+    @Inject(method = "getGravity", at = @At("RETURN"), cancellable = true)
+    private void gravity_api$scaleGravity(CallbackInfoReturnable<Double> cir) {
+        cir.setReturnValue(cir.getReturnValue() * GravityChangerAPI.getGravityStrength((Entity) (Object) this));
     }
 
     @Inject(
-            method = "getEyePos",
+            method = "getEyePosition()Lnet/minecraft/world/phys/Vec3;",
             at = @At("HEAD"),
             cancellable = true
     )
-    private void inject_getEyePos(CallbackInfoReturnable<Vec3d> cir) {
+    private void inject_getEyePos(CallbackInfoReturnable<Vec3> cir) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
         if (gravityDirection == Direction.DOWN) return;
 
-        cir.setReturnValue(RotationUtil.vecPlayerToWorld(0.0D, this.standingEyeHeight, 0.0D, gravityDirection).add(this.pos));
+        cir.setReturnValue(RotationUtil.vecPlayerToWorld(0.0D, this.eyeHeight, 0.0D, gravityDirection).add(this.position));
     }
 
     @Inject(
-            method = "getCameraPosVec",
+            method = "getEyePosition(F)Lnet/minecraft/world/phys/Vec3;",
             at = @At("HEAD"),
             cancellable = true
     )
-    private void inject_getCameraPosVec(float tickDelta, CallbackInfoReturnable<Vec3d> cir) {
+    private void inject_getCameraPosVec(float tickDelta, CallbackInfoReturnable<Vec3> cir) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
         if (gravityDirection == Direction.DOWN) return;
 
-        Vec3d vec3d = RotationUtil.vecPlayerToWorld(0.0D, this.standingEyeHeight, 0.0D, gravityDirection);
+        Vec3 vec3d = RotationUtil.vecPlayerToWorld(0.0D, this.eyeHeight, 0.0D, gravityDirection);
 
-        double d = MathHelper.lerp((double) tickDelta, this.prevX, this.getX()) + vec3d.x;
-        double e = MathHelper.lerp((double) tickDelta, this.prevY, this.getY()) + vec3d.y;
-        double f = MathHelper.lerp((double) tickDelta, this.prevZ, this.getZ()) + vec3d.z;
-        cir.setReturnValue(new Vec3d(d, e, f));
+        double d = Mth.lerp((double) tickDelta, this.xo, this.getX()) + vec3d.x;
+        double e = Mth.lerp((double) tickDelta, this.yo, this.getY()) + vec3d.y;
+        double f = Mth.lerp((double) tickDelta, this.zo, this.getZ()) + vec3d.z;
+        cir.setReturnValue(new Vec3(d, e, f));
     }
 
     @Inject(
-            method = "getLightLevelDependentValue",
+            method = "getLightLevelDependentMagicValue",
             at = @At("HEAD"),
             cancellable = true
     )
@@ -213,7 +209,7 @@ public abstract class EntityMixin{
         Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
         if (gravityDirection == Direction.DOWN) return;
 
-        cir.setReturnValue(this.world.isPosLoaded(this.getBlockX(), this.getBlockZ()) ? this.world.getBrightness(CompatMath.fastBlockPos(this.getEyePos())) : 0.0F);
+        cir.setReturnValue(this.level.hasChunkAt(this.getBlockX(), this.getBlockZ()) ? this.level.getLightLevelDependentMagicValue(CompatMath.fastBlockPos(this.getEyePosition())) : 0.0F);
     }
 
     @ModifyVariable(
@@ -221,7 +217,7 @@ public abstract class EntityMixin{
             at = @At("HEAD"),
             ordinal = 0,
             argsOnly = true)
-    private Vec3d modify_move_Vec3d_0_0(Vec3d vec3d) {
+    private Vec3 modify_move_Vec3d_0_0(Vec3 vec3d) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
         if (gravityDirection == Direction.DOWN) {
             return vec3d;
@@ -235,12 +231,12 @@ public abstract class EntityMixin{
             method = "move",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/util/math/Vec3d;multiply(Lnet/minecraft/util/math/Vec3d;)Lnet/minecraft/util/math/Vec3d;",
+                    target = "Lnet/minecraft/world/phys/Vec3;multiply(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;",
                     ordinal = 0
             ),
             index = 0
     )
-    private Vec3d modify_move_multiply_0(Vec3d vec3d) {
+    private Vec3 modify_move_multiply_0(Vec3 vec3d) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
         if (gravityDirection == Direction.DOWN) {
             return vec3d;
@@ -253,12 +249,12 @@ public abstract class EntityMixin{
             method = "move",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/util/profiler/Profiler;pop()V",
+                    target = "Lnet/minecraft/util/profiling/ProfilerFiller;pop()V",
                     ordinal = 0
             ),
             ordinal = 0
     )
-    private Vec3d modify_move_Vec3d_0_1(Vec3d vec3d) {
+    private Vec3 modify_move_Vec3d_0_1(Vec3 vec3d) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
         if (gravityDirection == Direction.DOWN) {
             return vec3d;
@@ -271,12 +267,12 @@ public abstract class EntityMixin{
             method = "move",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/util/profiler/Profiler;pop()V",
+                    target = "Lnet/minecraft/util/profiling/ProfilerFiller;pop()V",
                     ordinal = 0
             ),
             ordinal = 1
     )
-    private Vec3d modify_move_Vec3d_1(Vec3d vec3d) {
+    private Vec3 modify_move_Vec3d_1(Vec3 vec3d) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
         if (gravityDirection == Direction.DOWN) {
             return vec3d;
@@ -286,27 +282,27 @@ public abstract class EntityMixin{
     }
 
     @Inject(
-            method = "getLandingPosition",
+            method = "getOnPosLegacy",
             at = @At("HEAD"),
             cancellable = true
     )
     private void inject_getLandingPos(CallbackInfoReturnable<BlockPos> cir) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
         if (gravityDirection == Direction.DOWN) return;
-        BlockPos blockPos = CompatMath.fastBlockPos(RotationUtil.vecPlayerToWorld(0.0D, -0.20000000298023224D, 0.0D, gravityDirection).add(this.pos));
+        BlockPos blockPos = CompatMath.fastBlockPos(RotationUtil.vecPlayerToWorld(0.0D, -0.20000000298023224D, 0.0D, gravityDirection).add(this.position));
         cir.setReturnValue(blockPos);
     }
 
     @ModifyVariable(
-            method = "adjustMovementForCollisions(Lnet/minecraft/util/math/Vec3d;)Lnet/minecraft/util/math/Vec3d;",
+            method = "collide(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;",
             at = @At(
                     value = "INVOKE_ASSIGN",
-                    target = "Lnet/minecraft/world/World;getEntityCollisions(Lnet/minecraft/entity/Entity;Lnet/minecraft/util/math/Box;)Ljava/util/List;",
+                    target = "Lnet/minecraft/world/level/Level;getEntityCollisions(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/phys/AABB;)Ljava/util/List;",
                     ordinal = 0
             ),
             ordinal = 0
     )
-    private Vec3d modify_adjustMovementForCollisions_Vec3d_0(Vec3d vec3d) {
+    private Vec3 modify_adjustMovementForCollisions_Vec3d_0(Vec3 vec3d) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
         if (gravityDirection == Direction.DOWN) {
             return vec3d;
@@ -316,11 +312,11 @@ public abstract class EntityMixin{
     }
 
     @Inject(
-            method = "adjustMovementForCollisions(Lnet/minecraft/util/math/Vec3d;)Lnet/minecraft/util/math/Vec3d;",
+            method = "collide(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;",
             at = @At("RETURN"),
             cancellable = true
     )
-    private void inject_adjustMovementForCollisions(CallbackInfoReturnable<Vec3d> cir) {
+    private void inject_adjustMovementForCollisions(CallbackInfoReturnable<Vec3> cir) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
         if (gravityDirection == Direction.DOWN) return;
 
@@ -328,54 +324,104 @@ public abstract class EntityMixin{
     }
 
     @ModifyArgs(
-            method = "adjustMovementForCollisions(Lnet/minecraft/util/math/Vec3d;)Lnet/minecraft/util/math/Vec3d;",
+            method = "collide(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/util/math/Box;stretch(DDD)Lnet/minecraft/util/math/Box;"
+                    target = "Lnet/minecraft/world/phys/AABB;expandTowards(DDD)Lnet/minecraft/world/phys/AABB;"
             )
     )
     private void redirect_adjustMovementForCollisions_stretch_0(Args args) {
-        Vec3d rotate = new Vec3d(args.get(0), args.get(1), args.get(2));
+        Vec3 rotate = new Vec3(args.get(0), args.get(1), args.get(2));
         rotate = RotationUtil.vecPlayerToWorld(rotate, GravityChangerAPI.getGravityDirection((Entity)(Object)this));
         args.set(0, rotate.x);
         args.set(1, rotate.y);
         args.set(2, rotate.z);
     }
 
+    // collide() works in player space between its entry/exit hooks; rotate its box offsets back to world space
     @ModifyArgs(
-            method = "adjustMovementForCollisions(Lnet/minecraft/util/math/Vec3d;)Lnet/minecraft/util/math/Vec3d;",
+            method = "collide(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/util/math/Box;offset(Lnet/minecraft/util/math/Vec3d;)Lnet/minecraft/util/math/Box;",
-                    ordinal = 0
+                    target = "Lnet/minecraft/world/phys/AABB;move(DDD)Lnet/minecraft/world/phys/AABB;"
             )
     )
-    private void redirect_adjustMovementForCollisions_offset_0(Args args) {
-        Vec3d rotate = args.get(0);
+    private void redirect_adjustMovementForCollisions_offset(Args args) {
+        Vec3 rotate = new Vec3(args.get(0), args.get(1), args.get(2));
         rotate = RotationUtil.vecPlayerToWorld(rotate, GravityChangerAPI.getGravityDirection((Entity)(Object)this));
-        args.set(0, rotate);
+        args.set(0, rotate.x);
+        args.set(1, rotate.y);
+        args.set(2, rotate.z);
     }
 
-    @ModifyArgs(
-            method = "adjustMovementForCollisions(Lnet/minecraft/util/math/Vec3d;)Lnet/minecraft/util/math/Vec3d;",
+    // 1.21 step-up tries candidate heights with collideWithShapes directly: player-space in, player-space out
+    @WrapOperation(
+            method = "collide(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/util/math/Box;offset(Lnet/minecraft/util/math/Vec3d;)Lnet/minecraft/util/math/Box;",
-                    ordinal = 1
+                    target = "Lnet/minecraft/world/entity/Entity;collideWithShapes(Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/AABB;Ljava/util/List;)Lnet/minecraft/world/phys/Vec3;"
             )
     )
-    private void redirect_adjustMovementForCollisions_offset_1(Args args) {
-        Vec3d rotate = args.get(0);
-        rotate = RotationUtil.vecPlayerToWorld(rotate, GravityChangerAPI.getGravityDirection((Entity)(Object)this));
-        args.set(0, rotate);
+    private Vec3 gravity_api$stepCollide(Vec3 movement, AABB box, List<VoxelShape> shapes, Operation<Vec3> original) {
+        Entity entity = (Entity)(Object)this;
+        Direction gravityDirection = GravityChangerAPI.getGravityDirection(entity);
+        if (gravityDirection == Direction.DOWN) return original.call(movement, box, shapes);
+        Vec3 world = redirect_adjustMovementForCollisions_adjustMovementForCollisions_0(RotationUtil.vecPlayerToWorld(movement, gravityDirection), box, shapes, entity);
+        return RotationUtil.vecWorldToPlayer(world, gravityDirection);
+    }
+
+    // Vanilla measures step heights along world Y; measure along the player's up axis instead.
+    @WrapOperation(
+            method = "collide(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/world/entity/Entity;collectCandidateStepUpHeights(Lnet/minecraft/world/phys/AABB;Ljava/util/List;FF)[F"
+            )
+    )
+    private float[] gravity_api$stepHeights(AABB box, List<VoxelShape> colliders, float maxUpStep, float currentY, Operation<float[]> original) {
+        Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
+        if (gravityDirection == Direction.DOWN) return original.call(box, colliders, maxUpStep, currentY);
+        Direction up = RotationUtil.dirPlayerToWorld(Direction.UP, gravityDirection);
+        int sign = up.getAxisDirection().getStep();
+        double boxBottom = RotationUtil.boxWorldToPlayer(box, gravityDirection).minY;
+        FloatSet heights = new FloatArraySet(4);
+        for (VoxelShape shape : colliders) {
+            DoubleList coords = shape.getCoords(up.getAxis());
+            for (int i = 0; i < coords.size(); i++) {
+                // iterate in increasing player-up order so the early break matches vanilla
+                double coord = coords.getDouble(sign > 0 ? i : coords.size() - 1 - i) * sign;
+                float height = (float)(coord - boxBottom);
+                if (height < 0.0F || height == currentY) continue;
+                if (height > maxUpStep) break;
+                heights.add(height);
+            }
+        }
+        float[] result = heights.toFloatArray();
+        FloatArrays.unstableSort(result);
+        return result;
+    }
+
+    // Vanilla subtracts the world-Y offset between the start box and the step box; use the player-up offset.
+    @ModifyArg(
+            method = "collide(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/world/phys/Vec3;add(DDD)Lnet/minecraft/world/phys/Vec3;"
+            ),
+            index = 1
+    )
+    private double gravity_api$stepOffset(double y, @Local(ordinal = 0) AABB start, @Local(ordinal = 1) AABB stepStart) {
+        Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
+        if (gravityDirection == Direction.DOWN) return y;
+        return -(RotationUtil.boxWorldToPlayer(start, gravityDirection).minY - RotationUtil.boxWorldToPlayer(stepStart, gravityDirection).minY);
     }
 
     @ModifyVariable(
-            method = "adjustSingleAxisMovementForCollisions(Lnet/minecraft/entity/Entity;Lnet/minecraft/util/math/Vec3d;Lnet/minecraft/util/math/Box;Lnet/minecraft/world/World;Ljava/util/List;)Lnet/minecraft/util/math/Vec3d;",
+            method = "collideBoundingBox(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/AABB;Lnet/minecraft/world/level/Level;Ljava/util/List;)Lnet/minecraft/world/phys/Vec3;",
             at = @At("HEAD"),
             ordinal = 0
     )
-    private static Vec3d modify_adjustMovementForCollisions_Vec3d_0(Vec3d vec3d, Entity entity) {
+    private static Vec3 modify_adjustMovementForCollisions_Vec3d_0(Vec3 vec3d, Entity entity) {
         if (entity == null) {
             return vec3d;
         }
@@ -389,11 +435,11 @@ public abstract class EntityMixin{
     }
 
     @Inject(
-            method = "adjustSingleAxisMovementForCollisions(Lnet/minecraft/entity/Entity;Lnet/minecraft/util/math/Vec3d;Lnet/minecraft/util/math/Box;Lnet/minecraft/world/World;Ljava/util/List;)Lnet/minecraft/util/math/Vec3d;",
+            method = "collideBoundingBox(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/AABB;Lnet/minecraft/world/level/Level;Ljava/util/List;)Lnet/minecraft/world/phys/Vec3;",
             at = @At("RETURN"),
             cancellable = true
     )
-    private static void inject_adjustMovementForCollisions(Entity entity, Vec3d movement, Box entityBoundingBox, World world, List<VoxelShape> collisions, CallbackInfoReturnable<Vec3d> cir) {
+    private static void inject_adjustMovementForCollisions(Entity entity, Vec3 movement, AABB entityBoundingBox, Level level, List<VoxelShape> collisions, CallbackInfoReturnable<Vec3> cir) {
         if (entity == null) return;
 
         Direction gravityDirection = GravityChangerAPI.getGravityDirection(entity);
@@ -403,20 +449,20 @@ public abstract class EntityMixin{
     }
 
     @Redirect(
-            method = "adjustSingleAxisMovementForCollisions(Lnet/minecraft/entity/Entity;Lnet/minecraft/util/math/Vec3d;Lnet/minecraft/util/math/Box;Lnet/minecraft/world/World;Ljava/util/List;)Lnet/minecraft/util/math/Vec3d;",
+            method = "collideBoundingBox(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/AABB;Lnet/minecraft/world/level/Level;Ljava/util/List;)Lnet/minecraft/world/phys/Vec3;",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/entity/Entity;collideWithShapes(Lnet/minecraft/util/math/Vec3d;Lnet/minecraft/util/math/Box;Ljava/util/List;)Lnet/minecraft/util/math/Vec3d;",
+                    target = "Lnet/minecraft/world/entity/Entity;collideWithShapes(Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/AABB;Ljava/util/List;)Lnet/minecraft/world/phys/Vec3;",
                     ordinal = 0
             )
     )
-    private static Vec3d redirect_adjustMovementForCollisions_adjustMovementForCollisions_0(Vec3d movement, Box entityBoundingBox, List<VoxelShape> collisions, Entity entity) {
+    private static Vec3 redirect_adjustMovementForCollisions_adjustMovementForCollisions_0(Vec3 movement, AABB entityBoundingBox, List<VoxelShape> collisions, Entity entity) {
         Direction gravityDirection;
         if(entity == null || (gravityDirection = GravityChangerAPI.getGravityDirection(entity)) == Direction.DOWN) {
             return collideWithShapes(movement, entityBoundingBox, collisions);
         }
 
-        Vec3d playerMovement = RotationUtil.vecWorldToPlayer(movement, gravityDirection);
+        Vec3 playerMovement = RotationUtil.vecWorldToPlayer(movement, gravityDirection);
         double playerMovementX = playerMovement.x;
         double playerMovementY = playerMovement.y;
         double playerMovementZ = playerMovement.z;
@@ -424,36 +470,36 @@ public abstract class EntityMixin{
         Direction directionY = RotationUtil.dirPlayerToWorld(Direction.UP, gravityDirection);
         Direction directionZ = RotationUtil.dirPlayerToWorld(Direction.SOUTH, gravityDirection);
         if (playerMovementY != 0.0D) {
-            playerMovementY = VoxelShapes.calculateMaxOffset(directionY.getAxis(), entityBoundingBox, collisions, playerMovementY * directionY.getDirection().offset()) * directionY.getDirection().offset();
+            playerMovementY = Shapes.collide(directionY.getAxis(), entityBoundingBox, collisions, playerMovementY * directionY.getAxisDirection().getStep()) * directionY.getAxisDirection().getStep();
             if (playerMovementY != 0.0D) {
-                entityBoundingBox = entityBoundingBox.offset(RotationUtil.vecPlayerToWorld(0.0D, playerMovementY, 0.0D, gravityDirection));
+                entityBoundingBox = entityBoundingBox.move(RotationUtil.vecPlayerToWorld(0.0D, playerMovementY, 0.0D, gravityDirection));
             }
         }
 
         boolean isZLargerThanX = Math.abs(playerMovementX) < Math.abs(playerMovementZ);
         if (isZLargerThanX && playerMovementZ != 0.0D) {
-            playerMovementZ = VoxelShapes.calculateMaxOffset(directionZ.getAxis(), entityBoundingBox, collisions, playerMovementZ * directionZ.getDirection().offset()) * directionZ.getDirection().offset();
+            playerMovementZ = Shapes.collide(directionZ.getAxis(), entityBoundingBox, collisions, playerMovementZ * directionZ.getAxisDirection().getStep()) * directionZ.getAxisDirection().getStep();
             if (playerMovementZ != 0.0D) {
-                entityBoundingBox = entityBoundingBox.offset(RotationUtil.vecPlayerToWorld(0.0D, 0.0D, playerMovementZ, gravityDirection));
+                entityBoundingBox = entityBoundingBox.move(RotationUtil.vecPlayerToWorld(0.0D, 0.0D, playerMovementZ, gravityDirection));
             }
         }
 
         if (playerMovementX != 0.0D) {
-            playerMovementX = VoxelShapes.calculateMaxOffset(directionX.getAxis(), entityBoundingBox, collisions, playerMovementX * directionX.getDirection().offset()) * directionX.getDirection().offset();
+            playerMovementX = Shapes.collide(directionX.getAxis(), entityBoundingBox, collisions, playerMovementX * directionX.getAxisDirection().getStep()) * directionX.getAxisDirection().getStep();
             if (!isZLargerThanX && playerMovementX != 0.0D) {
-                entityBoundingBox = entityBoundingBox.offset(RotationUtil.vecPlayerToWorld(playerMovementX, 0.0D, 0.0D, gravityDirection));
+                entityBoundingBox = entityBoundingBox.move(RotationUtil.vecPlayerToWorld(playerMovementX, 0.0D, 0.0D, gravityDirection));
             }
         }
 
         if (!isZLargerThanX && playerMovementZ != 0.0D) {
-            playerMovementZ = VoxelShapes.calculateMaxOffset(directionZ.getAxis(), entityBoundingBox, collisions, playerMovementZ * directionZ.getDirection().offset()) * directionZ.getDirection().offset();
+            playerMovementZ = Shapes.collide(directionZ.getAxis(), entityBoundingBox, collisions, playerMovementZ * directionZ.getAxisDirection().getStep()) * directionZ.getAxisDirection().getStep();
         }
 
         return RotationUtil.vecPlayerToWorld(playerMovementX, playerMovementY, playerMovementZ, gravityDirection);
     }
 
     //@Inject(
-    //        method = "adjustMovementForCollisions(Lnet/minecraft/entity/Entity;Lnet/minecraft/util/math/Vec3d;Lnet/minecraft/util/math/Box;Lnet/minecraft/world/World;Ljava/util/List;)Lnet/minecraft/util/math/Vec3d;",
+    //        method = "collideBoundingBox(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/AABB;Lnet/minecraft/world/level/Level;Ljava/util/List;)Lnet/minecraft/world/phys/Vec3;",
     //        at = @At(
     //                value = "INVOKE",
     //                target = "Lcom/google/common/collect/ImmutableList$Builder;addAll(Ljava/lang/Iterable;)Lcom/google/common/collect/ImmutableList$Builder;",
@@ -463,7 +509,7 @@ public abstract class EntityMixin{
     //        ),
     //        locals = LocalCapture.CAPTURE_FAILHARD,
     //        cancellable = true)
-    //private static void redirect_adjustMovementForCollisions_adjustMovementForCollisions_0(Entity entity, Vec3d movement, Box entityBoundingBox, World world, List<VoxelShape> collisions, CallbackInfoReturnable<Vec3d> cir, ImmutableList.Builder<VoxelShape> builder) {
+    //private static void redirect_adjustMovementForCollisions_adjustMovementForCollisions_0(Entity entity, Vec3d movement, Box entityBoundingBox, World level, List<VoxelShape> collisions, CallbackInfoReturnable<Vec3d> cir, ImmutableList.Builder<VoxelShape> builder) {
     //    Direction gravityDirection;
     //    List<VoxelShape> collisionsProper = builder.build();
     //    if(entity == null || (gravityDirection = GravityChangerAPI.getGravityDirection(entity)) == Direction.DOWN) {
@@ -506,15 +552,15 @@ public abstract class EntityMixin{
     //}
 
     @ModifyArgs(
-            method = "isInsideWall",
+            method = "isInWall",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/util/math/Box;of(Lnet/minecraft/util/math/Vec3d;DDD)Lnet/minecraft/util/math/Box;",
+                    target = "Lnet/minecraft/world/phys/AABB;ofSize(Lnet/minecraft/world/phys/Vec3;DDD)Lnet/minecraft/world/phys/AABB;",
                     ordinal = 0
             )
     )
     private void modify_isInsideWall_of_0(Args args) {
-        Vec3d rotate = new Vec3d(args.get(1), args.get(2), args.get(3));
+        Vec3 rotate = new Vec3(args.get(1), args.get(2), args.get(3));
         rotate = RotationUtil.vecPlayerToWorld(rotate, GravityChangerAPI.getGravityDirection((Entity)(Object)this));
         args.set(1, rotate.x);
         args.set(2, rotate.y);
@@ -522,10 +568,10 @@ public abstract class EntityMixin{
     }
 
     @ModifyArg(
-            method = "getHorizontalFacing",
+            method = "getDirection",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/util/math/Direction;fromRotation(D)Lnet/minecraft/util/math/Direction;"
+                    target = "Lnet/minecraft/core/Direction;fromYRot(D)Lnet/minecraft/core/Direction;"
             )
     )
     private double redirect_getHorizontalFacing_getYaw_0(double rotation) {
@@ -534,11 +580,11 @@ public abstract class EntityMixin{
             return rotation;
         }
 
-        return RotationUtil.rotPlayerToWorld((float) rotation, this.getPitch(), gravityDirection).x;
+        return RotationUtil.rotPlayerToWorld((float) rotation, this.getXRot(), gravityDirection).x;
     }
 
     @Inject(
-            method = "spawnSprintingParticles",
+            method = "spawnSprintParticle",
             at = @At("HEAD"),
             cancellable = true
     )
@@ -548,28 +594,28 @@ public abstract class EntityMixin{
 
         ci.cancel();
 
-        Vec3d floorPos = this.getPos().subtract(RotationUtil.vecPlayerToWorld(0.0D, 0.20000000298023224D, 0.0D, gravityDirection));
+        Vec3 floorPos = this.position().subtract(RotationUtil.vecPlayerToWorld(0.0D, 0.20000000298023224D, 0.0D, gravityDirection));
 
         BlockPos blockPos = CompatMath.fastBlockPos(floorPos);
-        BlockState blockState = this.world.getBlockState(blockPos);
-        if (blockState.getRenderType() != BlockRenderType.INVISIBLE) {
-            Vec3d particlePos = this.getPos().add(RotationUtil.vecPlayerToWorld((this.random.nextDouble() - 0.5D) * (double) this.dimensions.width, 0.1D, (this.random.nextDouble() - 0.5D) * (double) this.dimensions.width, gravityDirection));
-            Vec3d playerVelocity = this.getVelocity();
-            Vec3d particleVelocity = RotationUtil.vecPlayerToWorld(playerVelocity.x * -4.0D, 1.5D, playerVelocity.z * -4.0D, gravityDirection);
-            this.world.addParticle(new BlockStateParticleEffect(ParticleTypes.BLOCK, blockState), particlePos.x, particlePos.y, particlePos.z, particleVelocity.x, particleVelocity.y, particleVelocity.z);
+        BlockState blockState = this.level.getBlockState(blockPos);
+        if (blockState.getRenderShape() != RenderShape.INVISIBLE) {
+            Vec3 particlePos = this.position().add(RotationUtil.vecPlayerToWorld((this.random.nextDouble() - 0.5D) * (double) this.dimensions.width(), 0.1D, (this.random.nextDouble() - 0.5D) * (double) this.dimensions.width(), gravityDirection));
+            Vec3 playerVelocity = this.getDeltaMovement();
+            Vec3 particleVelocity = RotationUtil.vecPlayerToWorld(playerVelocity.x * -4.0D, 1.5D, playerVelocity.z * -4.0D, gravityDirection);
+            this.level.addParticle(new BlockParticleOption(ParticleTypes.BLOCK, blockState), particlePos.x, particlePos.y, particlePos.z, particleVelocity.x, particleVelocity.y, particleVelocity.z);
         }
     }
 
     @ModifyVariable(
-            method = "updateMovementInFluid",
+            method = "updateFluidHeightAndDoFluidPushing",
             at = @At(
                     value = "INVOKE_ASSIGN",
-                    target = "Lnet/minecraft/entity/Entity;getVelocity()Lnet/minecraft/util/math/Vec3d;",
+                    target = "Lnet/minecraft/world/entity/Entity;getDeltaMovement()Lnet/minecraft/world/phys/Vec3;",
                     ordinal = 0
             ),
             ordinal = 1
     )
-    private Vec3d modify_updateMovementInFluid_Vec3d_0(Vec3d vec3d) {
+    private Vec3 modify_updateMovementInFluid_Vec3d_0(Vec3 vec3d) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
         if (gravityDirection == Direction.DOWN) {
             return vec3d;
@@ -579,15 +625,15 @@ public abstract class EntityMixin{
     }
 
     @ModifyArg(
-            method = "updateMovementInFluid",
+            method = "updateFluidHeightAndDoFluidPushing",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/util/math/Vec3d;add(Lnet/minecraft/util/math/Vec3d;)Lnet/minecraft/util/math/Vec3d;",
+                    target = "Lnet/minecraft/world/phys/Vec3;add(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;",
                     ordinal = 1
             ),
             index = 0
     )
-    private Vec3d modify_updateMovementInFluid_add_0(Vec3d vec3d) {
+    private Vec3 modify_updateMovementInFluid_add_0(Vec3 vec3d) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
         if (gravityDirection == Direction.DOWN) {
             return vec3d;
@@ -598,7 +644,7 @@ public abstract class EntityMixin{
 
 
     @Inject(
-            method = "pushAwayFrom",
+            method = "push(Lnet/minecraft/world/entity/Entity;)V",
             at = @At("HEAD"),
             cancellable = true
     )
@@ -610,15 +656,15 @@ public abstract class EntityMixin{
 
         ci.cancel();
 
-        if (!this.isConnectedThroughVehicle(entity)) {
-            if (!entity.noClip && !this.noClip) {
-                Vec3d entityOffset = entity.getBoundingBox().getCenter().subtract(this.getBoundingBox().getCenter());
+        if (!this.isPassengerOfSameVehicle(entity)) {
+            if (!entity.noPhysics && !this.noPhysics) {
+                Vec3 entityOffset = entity.getBoundingBox().getCenter().subtract(this.getBoundingBox().getCenter());
 
                 {
-                    Vec3d playerEntityOffset = RotationUtil.vecWorldToPlayer(entityOffset, gravityDirection);
+                    Vec3 playerEntityOffset = RotationUtil.vecWorldToPlayer(entityOffset, gravityDirection);
                     double dx = playerEntityOffset.x;
                     double dz = playerEntityOffset.z;
-                    double f = MathHelper.absMax(dx, dz);
+                    double f = Mth.absMax(dx, dz);
                     if (f >= 0.009999999776482582D) {
                         f = Math.sqrt(f);
                         dx /= f;
@@ -632,17 +678,17 @@ public abstract class EntityMixin{
                         dz *= g;
                         dx *= 0.05000000074505806D;
                         dz *= 0.05000000074505806D;
-                        if (!this.hasPassengers()) {
-                            this.addVelocity(-dx, 0.0D, -dz);
+                        if (!this.isVehicle()) {
+                            this.push(-dx, 0.0D, -dz);
                         }
                     }
                 }
 
                 {
-                    Vec3d entityEntityOffset = RotationUtil.vecWorldToPlayer(entityOffset, otherGravityDirection);
+                    Vec3 entityEntityOffset = RotationUtil.vecWorldToPlayer(entityOffset, otherGravityDirection);
                     double dx = entityEntityOffset.x;
                     double dz = entityEntityOffset.z;
-                    double f = MathHelper.absMax(dx, dz);
+                    double f = Mth.absMax(dx, dz);
                     if (f >= 0.009999999776482582D) {
                         f = Math.sqrt(f);
                         dx /= f;
@@ -656,8 +702,8 @@ public abstract class EntityMixin{
                         dz *= g;
                         dx *= 0.05000000074505806D;
                         dz *= 0.05000000074505806D;
-                        if (!entity.hasPassengers()) {
-                            entity.addVelocity(dx, 0.0D, dz);
+                        if (!entity.isVehicle()) {
+                            entity.push(dx, 0.0D, dz);
                         }
                     }
                 }
@@ -666,25 +712,25 @@ public abstract class EntityMixin{
     }
 
     @Inject(
-            method = "tryTickInVoid",
+            method = "checkBelowWorld",
             at = @At("HEAD")
     )
     private void inject_attemptTickInVoid(CallbackInfo ci) {
-        if (GravityChangerMod.config.voidDamageAboveWorld && this.getY() > (double) (this.world.getTopY() + 256)) {
-            this.tickInVoid();
+        if (GravityChangerMod.config.voidDamageAboveWorld && this.getY() > (double) (this.level.getMaxBuildHeight() + 256)) {
+            this.onBelowWorld();
         }
     }
 
     @ModifyArgs(
-            method = "doesNotCollide(DDD)Z",
+            method = "isFree(DDD)Z",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/util/math/Box;offset(DDD)Lnet/minecraft/util/math/Box;",
+                    target = "Lnet/minecraft/world/phys/AABB;move(DDD)Lnet/minecraft/world/phys/AABB;",
                     ordinal = 0
             )
     )
     private void redirect_doesNotCollide_offset_0(Args args) {
-        Vec3d rotate = new Vec3d(args.get(0), args.get(1), args.get(2));
+        Vec3 rotate = new Vec3(args.get(0), args.get(1), args.get(2));
         rotate = RotationUtil.vecPlayerToWorld(rotate, GravityChangerAPI.getGravityDirection((Entity)(Object)this));
         args.set(0, rotate.x);
         args.set(1, rotate.y);
@@ -693,26 +739,26 @@ public abstract class EntityMixin{
 
 
     @ModifyVariable(
-            method = "updateSubmergedInWaterState",
+            method = "updateFluidOnEyes",
             at = @At(
                     value = "STORE"
             ),
             ordinal = 0
     )
     private double submergedInWaterEyeFix(double d) {
-        d = this.getEyePos().getY();
+        d = this.getEyePosition().y();
         return d;
     }
 
     @ModifyVariable(
-            method = "updateSubmergedInWaterState",
+            method = "updateFluidOnEyes",
             at = @At(
                     value = "STORE"
             ),
             ordinal = 0
     )
     private BlockPos submergedInWaterPosFix(BlockPos blockpos) {
-        blockpos = CompatMath.fastBlockPos(this.getEyePos());
+        blockpos = CompatMath.fastBlockPos(this.getEyePosition());
         return blockpos;
     }
 

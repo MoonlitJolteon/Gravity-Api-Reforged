@@ -8,6 +8,8 @@ import com.fusionflux.gravity_api.util.networking.ClientboundAndServerboundPacke
 import io.netty.buffer.ByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
+import com.fusionflux.gravity_api.util.GravityVerifierRegistry;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 
 import java.util.Comparator;
@@ -15,6 +17,8 @@ import java.util.List;
 import java.util.Optional;
 
 public class OverwriteGravityPacket extends GravityPacket implements ClientboundAndServerboundPacketPayload {
+    public static final GravityVerifierRegistry<OverwriteGravityPacket> VERIFIERS = new GravityVerifierRegistry<>();
+
     public static StreamCodec<ByteBuf, OverwriteGravityPacket> STREAM_CODEC = StreamCodec.composite(
             ByteBufCodecs.INT, p -> p.entityId,
             Gravity.STREAM_CODEC.apply(ByteBufCodecs.list()), p -> p.gravityList,
@@ -46,6 +50,11 @@ public class OverwriteGravityPacket extends GravityPacket implements Clientbound
         Optional<Gravity> max = gravityList.stream().max(Comparator.comparingInt(Gravity::priority));
         if(max.isEmpty()) return new RotationParameters();
         return max.get().rotationParameters();
+    }
+
+    @Override
+    public boolean verify(ServerPlayer player) {
+        return VERIFIERS.check(verifier, player, verifierInfo, this);
     }
 
     @Override

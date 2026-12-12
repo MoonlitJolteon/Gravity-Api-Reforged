@@ -2,18 +2,17 @@ package com.fusionflux.gravity_api.mixin;
 
 import com.fusionflux.gravity_api.api.GravityChangerAPI;
 import com.fusionflux.gravity_api.util.RotationUtil;
-
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.projectile.ProjectileEntity;
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.projectile.Projectile;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
-@Mixin(ProjectileEntity.class)
+@Mixin(Projectile.class)
 public abstract class ProjectileEntityMixin {
     @ModifyVariable(
-            method = "setProperties(Lnet/minecraft/entity/Entity;FFFFF)V",
+            method = "shootFromRotation(Lnet/minecraft/world/entity/Entity;FFFFF)V",
             at = @At("HEAD"),
             ordinal = 0
     )
@@ -27,7 +26,7 @@ public abstract class ProjectileEntityMixin {
     }
 
     @ModifyVariable(
-            method = "setProperties(Lnet/minecraft/entity/Entity;FFFFF)V",
+            method = "shootFromRotation(Lnet/minecraft/world/entity/Entity;FFFFF)V",
             at = @At("HEAD"),
             ordinal = 1
     )

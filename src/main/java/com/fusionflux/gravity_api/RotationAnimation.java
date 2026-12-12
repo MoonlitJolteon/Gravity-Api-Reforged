@@ -53,9 +53,9 @@ public class RotationAnimation {
         entity.xRotO += deltaPitch;
         if (entity instanceof LivingEntity livingEntity) {
             livingEntity.yBodyRot += deltaYaw;
-            livingEntity.prevBodyYaw += deltaYaw;
+            livingEntity.yBodyRotO += deltaYaw;
             livingEntity.yHeadRotO += deltaYaw;
-            livingEntity.prevHeadYaw += deltaYaw;
+            livingEntity.yHeadRotO += deltaYaw;
         }
 
         Quaternionf newViewRotation = QuaternionUtil.getViewRotation(entity.getXRot(), entity.getYRot());

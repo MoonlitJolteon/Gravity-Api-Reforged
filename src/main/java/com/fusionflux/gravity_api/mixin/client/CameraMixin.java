@@ -1,7 +1,11 @@
 package com.fusionflux.gravity_api.mixin.client;
 
 import java.util.Optional;
-
+import net.minecraft.client.Camera;
+import net.minecraft.core.Direction;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.BlockGetter;
 import com.fusionflux.gravity_api.RotationAnimation;
 import com.fusionflux.gravity_api.api.GravityChangerAPI;
 import com.fusionflux.gravity_api.util.CompatMath;
@@ -17,42 +21,36 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import net.minecraft.client.render.Camera;
-import net.minecraft.entity.Entity;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.world.BlockView;
-
 @Mixin(value = Camera.class, priority = 1001)
 public abstract class CameraMixin {
-    @Shadow protected abstract void setPos(double x, double y, double z);
+    @Shadow protected abstract void setPosition(double x, double y, double z);
 
-    @Shadow private Entity focusedEntity;
+    @Shadow private Entity entity;
 
     @Shadow @Final private Quaternionf rotation;
     
-    @Shadow private float lastCameraY;
+    @Shadow private float eyeHeightOld;
     
-    @Shadow private float cameraY;
+    @Shadow private float eyeHeight;
 
     private float storedTickDelta = 0.f;
 
-    @Inject(method="update", at=@At("HEAD"))
-    private void inject_update(BlockView area, Entity focusedEntity, boolean thirdPerson, boolean inverseView, float tickDelta, CallbackInfo ci){
+    @Inject(method="setup", at=@At("HEAD"))
+    private void inject_update(BlockGetter area, Entity entity, boolean thirdPerson, boolean inverseView, float tickDelta, CallbackInfo ci){
         storedTickDelta = tickDelta;
     }
 
     @WrapOperation(
-            method = "update",
+            method = "setup",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/client/render/Camera;setPos(DDD)V",
+                    target = "Lnet/minecraft/client/Camera;setPosition(DDD)V",
                     ordinal = 0
             )
     )
-    private void wrapOperation_update_setPos_0(Camera camera, double x, double y, double z, Operation<Void> original, BlockView area, Entity focusedEntity, boolean thirdPerson, boolean inverseView, float tickDelta) {
-        Direction gravityDirection = GravityChangerAPI.getGravityDirection(focusedEntity);;
-        Optional<RotationAnimation> animationOptional = GravityChangerAPI.getGravityAnimation(focusedEntity);
+    private void wrapOperation_update_setPos_0(Camera camera, double x, double y, double z, Operation<Void> original, BlockGetter area, Entity entity, boolean thirdPerson, boolean inverseView, float tickDelta) {
+        Direction gravityDirection = GravityChangerAPI.getGravityDirection(entity);;
+        Optional<RotationAnimation> animationOptional = GravityChangerAPI.getGravityAnimation(entity);
         if(animationOptional.isEmpty()){
             original.call(this, x, y, z);
             return;
@@ -62,14 +60,14 @@ public abstract class CameraMixin {
             original.call(this, x, y, z);
             return;
         }
-        long timeMs = focusedEntity.getWorld().getTime()*50+(long)(storedTickDelta*50);
+        long timeMs = entity.level().getGameTime()*50+(long)(storedTickDelta*50);
         Quaternionf gravityRotation = animation.getCurrentGravityRotation(gravityDirection, timeMs).conjugate();
 
-        double entityX = MathHelper.lerp((double) tickDelta, focusedEntity.prevX, focusedEntity.getX());
-        double entityY = MathHelper.lerp((double) tickDelta, focusedEntity.prevY, focusedEntity.getY());
-        double entityZ = MathHelper.lerp((double) tickDelta, focusedEntity.prevZ, focusedEntity.getZ());
+        double entityX = Mth.lerp((double) tickDelta, entity.xo, entity.getX());
+        double entityY = Mth.lerp((double) tickDelta, entity.yo, entity.getY());
+        double entityZ = Mth.lerp((double) tickDelta, entity.zo, entity.getZ());
 
-        double currentCameraY = MathHelper.lerp(tickDelta, this.lastCameraY, this.cameraY);
+        double currentCameraY = Mth.lerp(tickDelta, this.eyeHeightOld, this.eyeHeight);
 
         Vector3f eyeOffset = new Vector3f(0, (float) currentCameraY, 0);
         eyeOffset.rotate(gravityRotation);
@@ -91,13 +89,13 @@ public abstract class CameraMixin {
             )
     )
     private void inject_setRotation(CallbackInfo ci) {
-        if(this.focusedEntity !=null) {
-            Direction gravityDirection = GravityChangerAPI.getGravityDirection(this.focusedEntity);
-            Optional<RotationAnimation> animationOptional = GravityChangerAPI.getGravityAnimation(focusedEntity);
+        if(this.entity !=null) {
+            Direction gravityDirection = GravityChangerAPI.getGravityDirection(this.entity);
+            Optional<RotationAnimation> animationOptional = GravityChangerAPI.getGravityAnimation(entity);
             if(animationOptional.isEmpty()) return;
             RotationAnimation animation = animationOptional.get();
             if (gravityDirection == Direction.DOWN && !animation.isInAnimation()) return;
-            long timeMs = focusedEntity.getWorld().getTime()*50+(long)(storedTickDelta*50);
+            long timeMs = entity.level().getGameTime()*50+(long)(storedTickDelta*50);
             Quaternionf rotation = animation.getCurrentGravityRotation(gravityDirection, timeMs).conjugate();
             Quaternionf product = CompatMath.hamiltonProduct(rotation,this.rotation);
             this.rotation.set(product.x(), product.y(), product.z(), product.w());

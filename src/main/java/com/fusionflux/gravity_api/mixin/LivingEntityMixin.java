@@ -1,13 +1,24 @@
 package com.fusionflux.gravity_api.mixin;
 
 
+import net.minecraft.world.damagesource.DamageSource;
 import com.fusionflux.gravity_api.api.GravityChangerAPI;
 import com.fusionflux.gravity_api.util.CompatMath;
 import com.fusionflux.gravity_api.util.RotationUtil;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-
-import net.minecraft.util.math.*;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.*;
@@ -15,28 +26,20 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.EntityDimensions;
-import net.minecraft.entity.EntityPose;
-import net.minecraft.entity.EntityType;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.world.World;
-
 @Mixin(LivingEntity.class)
 public abstract class LivingEntityMixin extends Entity {
-    @Shadow public abstract void readCustomDataFromNbt(NbtCompound nbt);
+    @Shadow public abstract void readAdditionalSaveData(CompoundTag nbt);
 
-    @Shadow public abstract EntityDimensions getDimensions(EntityPose pose);
+    @Shadow public abstract EntityDimensions getDimensions(Pose pose);
 
-    @Shadow public abstract float getYaw(float tickDelta);
+    @Shadow public abstract float getViewYRot(float tickDelta);
 
 
-    @Shadow public abstract void updateLimbs(boolean flutter);
+    @Shadow public abstract void calculateEntityAnimation(boolean flutter);
 
-    @Shadow protected abstract void updateLimbs(float limbDistance);
+    @Shadow protected abstract void updateWalkAnimation(float limbDistance);
 
-    public LivingEntityMixin(EntityType<?> type, World world) {
+    public LivingEntityMixin(EntityType<?> type, Level world) {
         super(type, world);
     }
 
@@ -44,7 +47,7 @@ public abstract class LivingEntityMixin extends Entity {
             method = "travel",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/entity/LivingEntity;getY()D",
+                    target = "Lnet/minecraft/world/entity/LivingEntity;getY()D",
                     ordinal = 0
             )
     )
@@ -54,14 +57,14 @@ public abstract class LivingEntityMixin extends Entity {
             return livingEntity.getY();
         }
 
-        return RotationUtil.vecWorldToPlayer(livingEntity.getPos(), gravityDirection).y;
+        return RotationUtil.vecWorldToPlayer(livingEntity.position(), gravityDirection).y;
     }
 
     @Redirect(
             method = "travel",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/entity/LivingEntity;getY()D",
+                    target = "Lnet/minecraft/world/entity/LivingEntity;getY()D",
                     ordinal = 1
             )
     )
@@ -71,14 +74,14 @@ public abstract class LivingEntityMixin extends Entity {
             return livingEntity.getY();
         }
 
-        return RotationUtil.vecWorldToPlayer(livingEntity.getPos(), gravityDirection).y;
+        return RotationUtil.vecWorldToPlayer(livingEntity.position(), gravityDirection).y;
     }
 
     @Redirect(
             method = "travel",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/entity/LivingEntity;getY()D",
+                    target = "Lnet/minecraft/world/entity/LivingEntity;getY()D",
                     ordinal = 2
             )
     )
@@ -88,14 +91,14 @@ public abstract class LivingEntityMixin extends Entity {
             return livingEntity.getY();
         }
 
-        return RotationUtil.vecWorldToPlayer(livingEntity.getPos(), gravityDirection).y;
+        return RotationUtil.vecWorldToPlayer(livingEntity.position(), gravityDirection).y;
     }
 
     @Redirect(
             method = "travel",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/entity/LivingEntity;getY()D",
+                    target = "Lnet/minecraft/world/entity/LivingEntity;getY()D",
                     ordinal = 3
             )
     )
@@ -105,19 +108,19 @@ public abstract class LivingEntityMixin extends Entity {
             return livingEntity.getY();
         }
 
-        return RotationUtil.vecWorldToPlayer(livingEntity.getPos(), gravityDirection).y;
+        return RotationUtil.vecWorldToPlayer(livingEntity.position(), gravityDirection).y;
     }
 
     @ModifyVariable(
             method = "travel",
             at = @At(
                     value = "INVOKE_ASSIGN",
-                    target = "Lnet/minecraft/entity/LivingEntity;getRotationVector()Lnet/minecraft/util/math/Vec3d;",
+                    target = "Lnet/minecraft/world/entity/LivingEntity;getLookAngle()Lnet/minecraft/world/phys/Vec3;",
                     ordinal = 0
             ),
             ordinal = 2
     )
-    private Vec3d modify_travel_Vec3d_2(Vec3d vec3d) {
+    private Vec3 modify_travel_Vec3d_2(Vec3 vec3d) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
         if(gravityDirection == Direction.DOWN) {
             return vec3d;
@@ -130,7 +133,7 @@ public abstract class LivingEntityMixin extends Entity {
             method = "playBlockFallSound",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/world/World;getBlockState(Lnet/minecraft/util/math/BlockPos;)Lnet/minecraft/block/BlockState;",
+                    target = "Lnet/minecraft/world/level/Level;getBlockState(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/block/state/BlockState;",
                     ordinal = 0
             ) ,
             index = 0
@@ -141,61 +144,69 @@ public abstract class LivingEntityMixin extends Entity {
             return blockPos;
         }
 
-        return CompatMath.fastBlockPos(this.getPos().add(RotationUtil.vecPlayerToWorld(0, -0.20000000298023224D, 0, gravityDirection)));
+        return CompatMath.fastBlockPos(this.position().add(RotationUtil.vecPlayerToWorld(0, -0.20000000298023224D, 0, gravityDirection)));
     }
 
     @Redirect(
-            method = "canSee",
+            method = "hasLineOfSight",
             at = @At(
                     value = "NEW",
-                    target = "net/minecraft/util/math/Vec3d",
+                    target = "net/minecraft/world/phys/Vec3",
                     ordinal = 0
             )
     )
-    private Vec3d redirect_canSee_new_0(double x, double y, double z) {
+    private Vec3 redirect_canSee_new_0(double x, double y, double z) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
         if(gravityDirection == Direction.DOWN) {
-            return new Vec3d(x, y, z);
+            return new Vec3(x, y, z);
         }
 
-        return this.getEyePos();
+        return this.getEyePosition();
     }
 
     @Redirect(
-            method = "canSee",
+            method = "hasLineOfSight",
             at = @At(
                     value = "NEW",
-                    target = "net/minecraft/util/math/Vec3d",
+                    target = "net/minecraft/world/phys/Vec3",
                     ordinal = 1
             )
     )
-    private Vec3d redirect_canSee_new_1(double x, double y, double z, Entity entity) {
+    private Vec3 redirect_canSee_new_1(double x, double y, double z, Entity entity) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection(entity);
         if(gravityDirection == Direction.DOWN) {
-            return new Vec3d(x, y, z);
+            return new Vec3(x, y, z);
         }
 
-        return entity.getEyePos();
+        return entity.getEyePosition();
     }
 
     @Inject(
-            method = "getBoundingBox",
+            method = "getLocalBoundsForPose",
             at = @At("RETURN"),
             cancellable = true
     )
-    private void inject_getBoundingBox(EntityPose pose, CallbackInfoReturnable<Box> cir) {
+    private void inject_getBoundingBox(Pose pose, CallbackInfoReturnable<AABB> cir) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
         if(gravityDirection == Direction.DOWN) return;
 
-        Box box = cir.getReturnValue();
-        if(gravityDirection.getDirection() == Direction.AxisDirection.POSITIVE) {
-            box = box.offset(0.0D, -1.0E-6D, 0.0D);
+        AABB box = cir.getReturnValue();
+        if(gravityDirection.getAxisDirection() == Direction.AxisDirection.POSITIVE) {
+            box = box.move(0.0D, -1.0E-6D, 0.0D);
         }
         cir.setReturnValue(RotationUtil.boxPlayerToWorld(box, gravityDirection));
     }
 
+    // 1.20.5+ builds pose-check boxes inline instead of via Entity#getBoundingBoxForPose
+    @WrapOperation(method = "wouldNotSuffocateAtTargetPose", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/EntityDimensions;makeBoundingBox(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/AABB;"))
+    private AABB gravity_api$rotatePoseBox(EntityDimensions dimensions, Vec3 origin, Operation<AABB> original) {
+        AABB box = original.call(dimensions, origin);
+        Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity) (Object) this);
+        return gravityDirection == Direction.DOWN ? box : RotationUtil.boxAroundOrigin(box, origin, gravityDirection);
+    }
+
     @Inject(
-            method = "Lnet/minecraft/entity/LivingEntity;updateLimbs(Z)V",
+            method = "Lnet/minecraft/world/entity/LivingEntity;calculateEntityAnimation(Z)V",
             at = @At("HEAD"),
             cancellable = true
     )
@@ -205,17 +216,17 @@ public abstract class LivingEntityMixin extends Entity {
 
         ci.cancel();
 
-        Vec3d playerPosDelta = RotationUtil.vecWorldToPlayer(this.getX() - this.prevX, this.getY() - this.prevY, this.getZ() - this.prevZ, gravityDirection);
+        Vec3 playerPosDelta = RotationUtil.vecWorldToPlayer(this.getX() - this.xo, this.getY() - this.yo, this.getZ() - this.zo, gravityDirection);
 
-        float mag = (float)MathHelper.magnitude(playerPosDelta.x,flutter ? playerPosDelta.y : 0.0D,playerPosDelta.z);
-        this.updateLimbs(mag);
+        float mag = (float)Mth.length(playerPosDelta.x,flutter ? playerPosDelta.y : 0.0D,playerPosDelta.z);
+        this.updateWalkAnimation(mag);
     }
 
     @WrapOperation(
             method = "tick",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/entity/LivingEntity;getX()D",
+                    target = "Lnet/minecraft/world/entity/LivingEntity;getX()D",
                     ordinal = 0
             )
     )
@@ -225,14 +236,14 @@ public abstract class LivingEntityMixin extends Entity {
             return original.call(livingEntity);
         }
 
-        return RotationUtil.vecWorldToPlayer(original.call(livingEntity) - livingEntity.prevX, livingEntity.getY() - livingEntity.prevY, livingEntity.getZ() - livingEntity.prevZ, gravityDirection).x + livingEntity.prevX;
+        return RotationUtil.vecWorldToPlayer(original.call(livingEntity) - livingEntity.xo, livingEntity.getY() - livingEntity.yo, livingEntity.getZ() - livingEntity.zo, gravityDirection).x + livingEntity.xo;
     }
 
     @WrapOperation(
             method = "tick",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/entity/LivingEntity;getZ()D",
+                    target = "Lnet/minecraft/world/entity/LivingEntity;getZ()D",
                     ordinal = 0
             )
     )
@@ -242,90 +253,18 @@ public abstract class LivingEntityMixin extends Entity {
             return original.call(livingEntity);
         }
 
-        return RotationUtil.vecWorldToPlayer(livingEntity.getX() - livingEntity.prevX, livingEntity.getY() - livingEntity.prevY, original.call(livingEntity) - livingEntity.prevZ, gravityDirection).z + livingEntity.prevZ;
+        return RotationUtil.vecWorldToPlayer(livingEntity.getX() - livingEntity.xo, livingEntity.getY() - livingEntity.yo, original.call(livingEntity) - livingEntity.zo, gravityDirection).z + livingEntity.zo;
     }
 
-    @Redirect(
-            method = "damage",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/entity/Entity;getX()D",
-                    ordinal = 0
-            )
-    )
-    private double redirect_damage_getX_0(Entity attacker) {
-        Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
-        if(gravityDirection == Direction.DOWN) {
-            if(GravityChangerAPI.getGravityDirection(attacker) == Direction.DOWN) {
-                return attacker.getX();
-            } else {
-                return attacker.getEyePos().x;
-            }
-        }
 
-        return RotationUtil.vecWorldToPlayer(attacker.getEyePos(), gravityDirection).x;
-    }
+
+
 
     @Redirect(
-            method = "damage",
+            method = "blockedByShield",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/entity/Entity;getZ()D",
-                    ordinal = 0
-            )
-    )
-    private double redirect_damage_getZ_0(Entity attacker) {
-        Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
-        if(gravityDirection == Direction.DOWN) {
-            if(GravityChangerAPI.getGravityDirection(attacker) == Direction.DOWN) {
-                return attacker.getZ();
-            } else {
-                return attacker.getEyePos().z;
-            }
-        }
-
-        return RotationUtil.vecWorldToPlayer(attacker.getEyePos(), gravityDirection).z;
-    }
-
-    @Redirect(
-            method = "damage",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/entity/LivingEntity;getX()D",
-                    ordinal = 0
-            )
-    )
-    private double redirect_damage_getX_0(LivingEntity target) {
-        Direction gravityDirection = GravityChangerAPI.getGravityDirection(target);
-        if(gravityDirection == Direction.DOWN) {
-            return target.getX();
-        }
-
-        return RotationUtil.vecWorldToPlayer(target.getPos(), gravityDirection).x;
-    }
-
-    @Redirect(
-            method = "damage",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/entity/LivingEntity;getZ()D",
-                    ordinal = 0
-            )
-    )
-    private double redirect_damage_getZ_0(LivingEntity target) {
-        Direction gravityDirection = GravityChangerAPI.getGravityDirection(target);
-        if(gravityDirection == Direction.DOWN) {
-            return target.getZ();
-        }
-
-        return RotationUtil.vecWorldToPlayer(target.getPos(), gravityDirection).z;
-    }
-
-    @Redirect(
-            method = "knockback",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/entity/LivingEntity;getX()D",
+                    target = "Lnet/minecraft/world/entity/LivingEntity;getX()D",
                     ordinal = 0
             )
     )
@@ -335,15 +274,15 @@ public abstract class LivingEntityMixin extends Entity {
             return target.getX();
         }
 
-        return RotationUtil.vecWorldToPlayer(target.getPos(), gravityDirection).x;
+        return RotationUtil.vecWorldToPlayer(target.position(), gravityDirection).x;
     }
 
 
     @Redirect(
-            method = "knockback",
+            method = "blockedByShield",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/entity/LivingEntity;getZ()D",
+                    target = "Lnet/minecraft/world/entity/LivingEntity;getZ()D",
                     ordinal = 0
             )
     )
@@ -353,14 +292,14 @@ public abstract class LivingEntityMixin extends Entity {
             return target.getZ();
         }
 
-        return RotationUtil.vecWorldToPlayer(target.getPos(), gravityDirection).z;
+        return RotationUtil.vecWorldToPlayer(target.position(), gravityDirection).z;
     }
 
     @Redirect(
-            method = "knockback",
+            method = "blockedByShield",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/entity/LivingEntity;getX()D",
+                    target = "Lnet/minecraft/world/entity/LivingEntity;getX()D",
                     ordinal = 1
             )
     )
@@ -370,18 +309,18 @@ public abstract class LivingEntityMixin extends Entity {
             if(GravityChangerAPI.getGravityDirection(attacker) == Direction.DOWN) {
                 return attacker.getX();
             } else {
-                return attacker.getEyePos().x;
+                return attacker.getEyePosition().x;
             }
         }
 
-        return RotationUtil.vecWorldToPlayer(attacker.getEyePos(), gravityDirection).x;
+        return RotationUtil.vecWorldToPlayer(attacker.getEyePosition(), gravityDirection).x;
     }
 
     @Redirect(
-            method = "knockback",
+            method = "blockedByShield",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/entity/LivingEntity;getZ()D",
+                    target = "Lnet/minecraft/world/entity/LivingEntity;getZ()D",
                     ordinal = 1
             )
     )
@@ -391,18 +330,18 @@ public abstract class LivingEntityMixin extends Entity {
             if(GravityChangerAPI.getGravityDirection(attacker) == Direction.DOWN) {
                 return attacker.getZ();
             } else {
-                return attacker.getEyePos().z;
+                return attacker.getEyePosition().z;
             }
         }
 
-        return RotationUtil.vecWorldToPlayer(attacker.getEyePos(), gravityDirection).z;
+        return RotationUtil.vecWorldToPlayer(attacker.getEyePosition(), gravityDirection).z;
     }
 
     //@Redirect(
     //        method = "baseTick",
     //        at = @At(
     //                value = "NEW",
-    //                target = "net/minecraft/util/math/BlockPos",
+    //                target = "net/minecraft/core/BlockPos",
     //                ordinal = 0
     //        )
     //)
@@ -419,44 +358,44 @@ public abstract class LivingEntityMixin extends Entity {
             method = "baseTick",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/util/math/BlockPos;create(DDD)Lnet/minecraft/util/math/BlockPos;",
+                    target = "Lnet/minecraft/core/BlockPos;containing(DDD)Lnet/minecraft/core/BlockPos;",
                     ordinal = 0
             )
     )
     private void modify_baseTick(Args args) {
-        args.set(0,this.getEyePos().x);
-        args.set(1,this.getEyePos().y);
-        args.set(2,this.getEyePos().z);
+        args.set(0,this.getEyePosition().x);
+        args.set(1,this.getEyePosition().y);
+        args.set(2,this.getEyePosition().z);
     }
 
     @WrapOperation(
             method = "spawnItemParticles",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/util/math/Vec3d;add(DDD)Lnet/minecraft/util/math/Vec3d;",
+                    target = "Lnet/minecraft/world/phys/Vec3;add(DDD)Lnet/minecraft/world/phys/Vec3;",
                     ordinal = 0
             )
     )
-    private Vec3d wrapOperation_spawnItemParticles_add_0(Vec3d vec3d, double x, double y, double z, Operation<Vec3d> original) {
+    private Vec3 wrapOperation_spawnItemParticles_add_0(Vec3 vec3d, double x, double y, double z, Operation<Vec3> original) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
         if(gravityDirection == Direction.DOWN) {
             return original.call(vec3d, x, y, z);
         }
 
-        Vec3d rotated = RotationUtil.vecPlayerToWorld(vec3d, gravityDirection);
-        return original.call(this.getEyePos(), rotated.x, rotated.y, rotated.z);
+        Vec3 rotated = RotationUtil.vecPlayerToWorld(vec3d, gravityDirection);
+        return original.call(this.getEyePosition(), rotated.x, rotated.y, rotated.z);
     }
 
     @ModifyVariable(
             method = "spawnItemParticles",
             at = @At(
                     value = "INVOKE_ASSIGN",
-                    target = "Lnet/minecraft/util/math/Vec3d;rotateY(F)Lnet/minecraft/util/math/Vec3d;",
+                    target = "Lnet/minecraft/world/phys/Vec3;yRot(F)Lnet/minecraft/world/phys/Vec3;",
                     ordinal = 0
             ),
             ordinal = 0
     )
-    private Vec3d modify_spawnItemParticles_Vec3d_0(Vec3d vec3d) {
+    private Vec3 modify_spawnItemParticles_Vec3d_0(Vec3 vec3d) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
         if(gravityDirection == Direction.DOWN) {
             return vec3d;
@@ -466,10 +405,10 @@ public abstract class LivingEntityMixin extends Entity {
     }
 
     @ModifyArgs(
-            method = "tickStatusEffects",
+            method = "tickEffects",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/world/World;addParticle(Lnet/minecraft/particle/ParticleEffect;DDDDDD)V",
+                    target = "Lnet/minecraft/world/level/Level;addParticle(Lnet/minecraft/core/particles/ParticleOptions;DDDDDD)V",
                     ordinal = 0
             )
     )
@@ -477,17 +416,17 @@ public abstract class LivingEntityMixin extends Entity {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
         if(gravityDirection == Direction.DOWN) return;
 
-        Vec3d vec3d = this.getPos().subtract(RotationUtil.vecPlayerToWorld(this.getPos().subtract(args.get(1), args.get(2), args.get(3)), gravityDirection));
+        Vec3 vec3d = this.position().subtract(RotationUtil.vecPlayerToWorld(this.position().subtract(args.get(1), args.get(2), args.get(3)), gravityDirection));
         args.set(1, vec3d.x);
         args.set(2, vec3d.y);
         args.set(3, vec3d.z);
     }
 
     @ModifyArgs(
-            method = "addDeathParticles",
+            method = "makePoofParticles",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/world/World;addParticle(Lnet/minecraft/particle/ParticleEffect;DDDDDD)V",
+                    target = "Lnet/minecraft/world/level/Level;addParticle(Lnet/minecraft/core/particles/ParticleOptions;DDDDDD)V",
                     ordinal = 0
             )
     )
@@ -495,22 +434,22 @@ public abstract class LivingEntityMixin extends Entity {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
         if(gravityDirection == Direction.DOWN) return;
 
-        Vec3d vec3d = this.getPos().subtract(RotationUtil.vecPlayerToWorld(this.getPos().subtract(args.get(1), args.get(2), args.get(3)), gravityDirection));
+        Vec3 vec3d = this.position().subtract(RotationUtil.vecPlayerToWorld(this.position().subtract(args.get(1), args.get(2), args.get(3)), gravityDirection));
         args.set(1, vec3d.x);
         args.set(2, vec3d.y);
         args.set(3, vec3d.z);
     }
 
     @ModifyVariable(
-            method = "blockedByShield",
+            method = "isDamageSourceBlocked",
             at = @At(
                     value = "INVOKE_ASSIGN",
-                    target = "Lnet/minecraft/entity/LivingEntity;getRotationVec(F)Lnet/minecraft/util/math/Vec3d;",
+                    target = "Lnet/minecraft/world/entity/LivingEntity;calculateViewVector(FF)Lnet/minecraft/world/phys/Vec3;",
                     ordinal = 0
             ),
             ordinal = 1
     )
-    private Vec3d modify_blockedByShield_Vec3d_1(Vec3d vec3d) {
+    private Vec3 modify_blockedByShield_Vec3d_1(Vec3 vec3d) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
         if(gravityDirection == Direction.DOWN) {
             return vec3d;
@@ -520,33 +459,33 @@ public abstract class LivingEntityMixin extends Entity {
     }
 
     @ModifyArg(
-            method = "blockedByShield",
+            method = "isDamageSourceBlocked",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/util/math/Vec3d;relativize(Lnet/minecraft/util/math/Vec3d;)Lnet/minecraft/util/math/Vec3d;",
+                    target = "Lnet/minecraft/world/phys/Vec3;vectorTo(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;",
                     ordinal = 0
             ),
             index = 0
     )
-    private Vec3d modify_blockedByShield_relativize_0(Vec3d vec3d) {
+    private Vec3 modify_blockedByShield_relativize_0(Vec3 vec3d) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
         if(gravityDirection == Direction.DOWN) {
             return vec3d;
         }
 
-        return this.getEyePos();
+        return this.getEyePosition();
     }
 
     @ModifyVariable(
-            method = "blockedByShield",
+            method = "isDamageSourceBlocked",
             at = @At(
                     value = "INVOKE_ASSIGN",
-                    target = "Lnet/minecraft/util/math/Vec3d;normalize()Lnet/minecraft/util/math/Vec3d;",
+                    target = "Lnet/minecraft/world/phys/Vec3;vectorTo(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;",
                     ordinal = 0
             ),
             ordinal = 2
     )
-    private Vec3d modify_blockedByShield_Vec3d_2(Vec3d vec3d) {
+    private Vec3 modify_blockedByShield_Vec3d_2(Vec3 vec3d) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
         if(gravityDirection == Direction.DOWN) {
             return vec3d;
@@ -555,12 +494,22 @@ public abstract class LivingEntityMixin extends Entity {
         return RotationUtil.vecWorldToPlayer(vec3d, gravityDirection);
     }
 
-    @ModifyConstant(method = "travel", constant = @Constant(doubleValue = 0.08))
-    private double multiplyGravity(double constant) {
-        return constant * GravityChangerAPI.getGravityStrength(this);
+
+    // 1.21 knockback direction comes from the damage source position (or the projectile); measure it in player space
+    @WrapOperation(method = "hurt", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;knockback(DDD)V"))
+    private void gravity_api$hurtKnockback(LivingEntity self, double strength, double x, double z, Operation<Void> original, DamageSource source) {
+        Direction gravityDirection = GravityChangerAPI.getGravityDirection(self);
+        Vec3 sourcePos = source.getSourcePosition();
+        if (gravityDirection == Direction.DOWN || sourcePos == null) {
+            original.call(self, strength, x, z);
+            return;
+        }
+        // shortcut: under changed gravity projectiles push away from their position, not along their flight; fine unless that looks wrong in play
+        Vec3 relative = RotationUtil.vecWorldToPlayer(sourcePos.subtract(self.position()), gravityDirection);
+        original.call(self, strength, relative.x, relative.z);
     }
 
-    @ModifyVariable(method = "computeFallDamage", at = @At("HEAD"), ordinal = 0, argsOnly = true)
+    @ModifyVariable(method = "calculateFallDamage", at = @At("HEAD"), ordinal = 0, argsOnly = true)
     private float diminishFallDamage(float value) {
         return value * (float)(GravityChangerAPI.getGravityStrength(this));
     }

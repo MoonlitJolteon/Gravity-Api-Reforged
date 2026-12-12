@@ -8,9 +8,13 @@ import io.netty.buffer.ByteBuf;
 import net.minecraft.core.Direction;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
+import com.fusionflux.gravity_api.util.GravityVerifierRegistry;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 
 public class DefaultGravityPacket extends GravityPacket implements ClientboundAndServerboundPacketPayload {
+    public static final GravityVerifierRegistry<DefaultGravityPacket> VERIFIERS = new GravityVerifierRegistry<>();
+
     public static StreamCodec<ByteBuf, DefaultGravityPacket> STREAM_CODEC = StreamCodec.composite(
             ByteBufCodecs.INT, p -> p.entityId,
             Direction.STREAM_CODEC, p -> p.direction,
@@ -46,6 +50,11 @@ public class DefaultGravityPacket extends GravityPacket implements ClientboundAn
         return rotationParameters;
     }
     
+    @Override
+    public boolean verify(ServerPlayer player) {
+        return VERIFIERS.check(verifier, player, verifierInfo, this);
+    }
+
     @Override
     public PacketTypeProvider getTypeProvider() {
         return GravityPackets.DEFAULT_GRAVITY_PACKET;

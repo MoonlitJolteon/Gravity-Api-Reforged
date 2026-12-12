@@ -7,6 +7,7 @@ import com.fusionflux.gravity_api.config.GravityChangerConfig;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.AreaEffectCloud;
 import net.minecraft.world.entity.Entity;
@@ -14,6 +15,7 @@ import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.projectile.FireworkRocketEntity;
 import net.minecraft.world.entity.projectile.FishingHook;
+import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -25,6 +27,7 @@ import org.joml.Vector3f;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Objects;
 
 public class GravityDirectionComponent implements GravityComponent {
@@ -128,7 +131,7 @@ public class GravityDirectionComponent implements GravityComponent {
     // Adjust position to avoid suffocation in blocks when changing gravity
     private void adjustEntityPosition(Direction oldGravity, Direction newGravity) {
         if (entity instanceof AreaEffectCloud
-                || entity instanceof PersistentProjectileEntity
+                || entity instanceof AbstractArrow
                 || entity instanceof EndCrystal) {
             return;
         }
@@ -143,44 +146,44 @@ public class GravityDirectionComponent implements GravityComponent {
         AABB totalCollisionBox = null;
         for (VoxelShape collision : collisions) {
             if (!collision.isEmpty()) {
-                Box boundingBox = collision.getBoundingBox();
+                AABB boundingBox = collision.bounds();
                 if (totalCollisionBox == null) {
                     totalCollisionBox = boundingBox;
                 }
                 else {
-                    totalCollisionBox = totalCollisionBox.union(boundingBox);
+                    totalCollisionBox = totalCollisionBox.minmax(boundingBox);
                 }
             }
         }
         
         if (totalCollisionBox != null) {
-            entity.setPosition(entity.getPos().add(getPositionAdjustmentOffset(
+            entity.setPos(entity.position().add(getPositionAdjustmentOffset(
                 entityBoundingBox, totalCollisionBox, movingDirection
             )));
         }
     }
     
-    private static Vec3d getPositionAdjustmentOffset(
-        Box entityBoundingBox, Box nearbyCollisionUnion, Direction movingDirection
+    private static Vec3 getPositionAdjustmentOffset(
+        AABB entityBoundingBox, AABB nearbyCollisionUnion, Direction movingDirection
     ) {
         Direction.Axis axis = movingDirection.getAxis();
         double offset = 0;
-        if (movingDirection.getDirection() == Direction.AxisDirection.POSITIVE) {
-            double pushing = nearbyCollisionUnion.getMax(axis);
-            double pushed = entityBoundingBox.getMin(axis);
+        if (movingDirection.getAxisDirection() == Direction.AxisDirection.POSITIVE) {
+            double pushing = nearbyCollisionUnion.max(axis);
+            double pushed = entityBoundingBox.min(axis);
             if (pushing > pushed) {
                 offset = pushing - pushed;
             }
         }
         else {
-            double pushing = nearbyCollisionUnion.getMin(axis);
-            double pushed = entityBoundingBox.getMax(axis);
+            double pushing = nearbyCollisionUnion.min(axis);
+            double pushed = entityBoundingBox.max(axis);
             if (pushing < pushed) {
                 offset = pushed - pushing;
             }
         }
         
-        return new Vec3d(movingDirection.getUnitVector()).multiply(offset);
+        return Vec3.atLowerCornerOf(movingDirection.getNormal()).scale(offset);
     }
 
     @Override
@@ -190,7 +193,7 @@ public class GravityDirectionComponent implements GravityComponent {
         if (highestPriority != null) {
             strength = highestPriority.strength();
         }
-        return defaultGravityStrength * GravityChangerAPI.getDimensionGravityStrength(entity.getWorld()) * strength;
+        return defaultGravityStrength * GravityChangerAPI.getDimensionGravityStrength(entity.level()) * strength;
     }
 
     @Override
@@ -239,8 +242,8 @@ public class GravityDirectionComponent implements GravityComponent {
             Direction newGravity = getActualGravityDirection();
             Direction oldGravity = gravityDirection;
             if (oldGravity != newGravity) {
-                long timeMs = entity.getWorld().getTime() * 50;
-                if(entity.getWorld().isClient) {
+                long timeMs = entity.level().getGameTime() * 50;
+                if(entity.level().isClientSide) {
                     animation.applyRotationAnimation(
                             newGravity, oldGravity,
                             initialGravity ? 0 : rotationParameters.rotationTime(),
@@ -300,9 +303,9 @@ public class GravityDirectionComponent implements GravityComponent {
     }
 
     @Override
-    public void setGravity(ArrayList<Gravity> _gravityList, boolean initialGravity) {
+    public void setGravity(List<Gravity> _gravityList, boolean initialGravity) {
         Gravity highestBefore = getHighestPriority();
-        gravityList = _gravityList;
+        gravityList = new ArrayList<>(_gravityList);
         Gravity highestAfter = getHighestPriority();
         if(highestBefore != highestAfter){
             if(highestBefore == null){
@@ -347,13 +350,13 @@ public class GravityDirectionComponent implements GravityComponent {
         ArrayList<Gravity> oldList = gravityList;
         boolean oldIsInverted = isInverted;
         //Load values from nbt
-        if (nbt.contains("ListSize", NbtElement.INT_TYPE)) {
+        if (nbt.contains("ListSize", Tag.TAG_INT)) {
             int listSize = nbt.getInt("ListSize");
             ArrayList<Gravity> newGravityList = new ArrayList<>();
             if (listSize != 0) {
                 for (int index = 0; index < listSize; index++) {
                     Gravity newGravity = new Gravity(
-                        Direction.byId(nbt.getInt("GravityDirection " + index)),
+                        Direction.from3DDataValue(nbt.getInt("GravityDirection " + index)),
                             nbt.getInt("GravityPriority " + index),
                             nbt.getDouble("GravityStrength " + index),
                         nbt.getInt("GravityDuration " + index),
@@ -364,9 +367,9 @@ public class GravityDirectionComponent implements GravityComponent {
             }
             gravityList = newGravityList;
         }
-        prevGravityDirection = Direction.byId(nbt.getInt("PrevGravityDirection"));
+        prevGravityDirection = Direction.from3DDataValue(nbt.getInt("PrevGravityDirection"));
         defaultGravityStrength = nbt.getDouble("DefaultGravityStrength");
-        defaultGravityDirection = Direction.byId(nbt.getInt("DefaultGravityDirection"));
+        defaultGravityDirection = Direction.from3DDataValue(nbt.getInt("DefaultGravityDirection"));
         isInverted = nbt.getBoolean("IsGravityInverted");
         //Update
         RotationParameters rp = new RotationParameters(false, false, false, 0);
@@ -383,7 +386,7 @@ public class GravityDirectionComponent implements GravityComponent {
         int index = 0;
         for (Gravity temp : getGravity()) {
             if (temp.direction() != null && temp.source() != null) {
-                nbt.putInt("GravityDirection " + index, temp.direction().getId());
+                nbt.putInt("GravityDirection " + index, temp.direction().get3DDataValue());
                 nbt.putInt("GravityPriority " + index, temp.priority());
                 nbt.putDouble("GravityStrength " + index, temp.strength());
                 nbt.putInt("GravityDuration " + index, temp.duration());
@@ -392,9 +395,9 @@ public class GravityDirectionComponent implements GravityComponent {
             }
         }
         nbt.putInt("ListSize", index);
-        nbt.putInt("PrevGravityDirection", this.getPrevGravityDirection().getId());
+        nbt.putInt("PrevGravityDirection", this.getPrevGravityDirection().get3DDataValue());
         nbt.putDouble("DefaultGravityStrength", this.getDefaultGravityStrength());
-        nbt.putInt("DefaultGravityDirection", this.getDefaultGravityDirection().getId());
+        nbt.putInt("DefaultGravityDirection", this.getDefaultGravityDirection().get3DDataValue());
         nbt.putBoolean("IsGravityInverted", this.getInvertGravity());
     }
 
@@ -416,10 +419,10 @@ public class GravityDirectionComponent implements GravityComponent {
                 temp.decrementDuration();
             }
         }
-        if(!entity.getWorld().isClient && needsInitialSync){
+        if(!entity.level().isClientSide && needsInitialSync){
             needsInitialSync = false;
             RotationParameters rotationParameters = new RotationParameters(false, false, false, 0);
-            GravityChannel.sendFullStatePacket(entity, NetworkUtil.PacketMode.EVERYONE, rotationParameters, true);
+            NetworkUtil.sendFullState(entity, false, rotationParameters, true);
         }
     }
 }

@@ -170,6 +170,15 @@ public abstract class RotationUtil {
         );
     }
 
+    /** Rotates a box built around {@code origin} for normal gravity into {@code gravityDirection}, still anchored at origin. */
+    public static AABB boxAroundOrigin(AABB box, Vec3 origin, Direction gravityDirection) {
+        box = box.move(origin.reverse());
+        if (gravityDirection.getAxisDirection() == Direction.AxisDirection.POSITIVE) {
+            box = box.move(0.0D, -1.0E-6D, 0.0D);
+        }
+        return boxPlayerToWorld(box, gravityDirection).move(origin);
+    }
+
     public static AABB boxPlayerToWorld(AABB box, Direction gravityDirection) {
         return new AABB(
                 RotationUtil.vecPlayerToWorld(box.minX, box.minY, box.minZ, gravityDirection),

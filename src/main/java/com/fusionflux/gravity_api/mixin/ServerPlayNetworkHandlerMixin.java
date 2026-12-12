@@ -3,96 +3,97 @@ package com.fusionflux.gravity_api.mixin;
 
 import com.fusionflux.gravity_api.api.GravityChangerAPI;
 import com.fusionflux.gravity_api.util.RotationUtil;
-import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
-import net.minecraft.server.network.ServerPlayNetworkHandler;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.core.Direction;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.*;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
-@Mixin(ServerPlayNetworkHandler.class)
+@Mixin(ServerGamePacketListenerImpl.class)
 public abstract class ServerPlayNetworkHandlerMixin {
     private static double gravitychanger$onPlayerMove_playerMovementY;
 
-    @Shadow public ServerPlayerEntity player;
+    @Shadow public ServerPlayer player;
 
     @Shadow private static double clampHorizontal(double d) { return 0; };
 
     @Shadow private static double clampVertical(double d) { return 0; };
 
-    @Shadow private double updatedX;
+    @Shadow private double lastGoodX;
 
-    @Shadow private double updatedY;
+    @Shadow private double lastGoodY;
 
-    @Shadow private double updatedZ;
+    @Shadow private double lastGoodZ;
 
     @Redirect(
-            method = "onPlayerMove",
+            method = "handleMovePlayer",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/server/network/ServerPlayerEntity;getY()D",
+                    target = "Lnet/minecraft/server/level/ServerPlayer;getY()D",
                     ordinal = 3
             )
     )
-    private double redirect_onPlayerMove_getY_3(ServerPlayerEntity serverPlayerEntity) {
+    private double redirect_onPlayerMove_getY_3(ServerPlayer serverPlayerEntity) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection(serverPlayerEntity);
         if(gravityDirection == Direction.DOWN) {
             return serverPlayerEntity.getY();
         }
 
-        return RotationUtil.vecWorldToPlayer(serverPlayerEntity.getPos(), gravityDirection).y;
+        return RotationUtil.vecWorldToPlayer(serverPlayerEntity.position(), gravityDirection).y;
     }
 
     @Redirect(
-            method = "onPlayerMove",
+            method = "handleMovePlayer",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/server/network/ServerPlayerEntity;getY()D",
-                    ordinal = 7
+                    // 1.21 inserted setKnownMovement's getX/Y/Z (#7) before the second fall-damage check, which is now #8
+                    target = "Lnet/minecraft/server/level/ServerPlayer;getY()D",
+                    ordinal = 8
             )
     )
-    private double redirect_onPlayerMove_getY_7(ServerPlayerEntity serverPlayerEntity) {
+    private double redirect_onPlayerMove_getY_7(ServerPlayer serverPlayerEntity) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection(serverPlayerEntity);
         if(gravityDirection == Direction.DOWN) {
             return serverPlayerEntity.getY();
         }
 
-        return RotationUtil.vecWorldToPlayer(serverPlayerEntity.getPos(), gravityDirection).y;
+        return RotationUtil.vecWorldToPlayer(serverPlayerEntity.position(), gravityDirection).y;
     }
 
     @ModifyVariable(
-            method = "onPlayerMove",
+            method = "handleMovePlayer",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/server/network/ServerPlayerEntity;isOnGround()Z",
+                    target = "Lnet/minecraft/server/level/ServerPlayer;onGround()Z",
                     ordinal = 0
             ),
             ordinal = 0
     )
-    private boolean modify_onPlayerMove_boolean_0(boolean value, PlayerMoveC2SPacket packet) {
+    private boolean modify_onPlayerMove_boolean_0(boolean value, ServerboundMovePlayerPacket packet) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection(this.player);
         if(gravityDirection == Direction.DOWN) {
             return value;
         }
 
         gravitychanger$onPlayerMove_playerMovementY = RotationUtil.vecWorldToPlayer(
-                clampHorizontal(packet.getX(this.player.getX())) - this.updatedX,
-                clampVertical(packet.getY(this.player.getY())) - this.updatedY,
-                clampHorizontal(packet.getZ(this.player.getZ())) - this.updatedZ,
+                clampHorizontal(packet.getX(this.player.getX())) - this.lastGoodX,
+                clampVertical(packet.getY(this.player.getY())) - this.lastGoodY,
+                clampHorizontal(packet.getZ(this.player.getZ())) - this.lastGoodZ,
                 gravityDirection
         ).y;
         return gravitychanger$onPlayerMove_playerMovementY > 0.0D;
     }
 
     @ModifyVariable(
-            method = "onPlayerMove",
+            method = "handleMovePlayer",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/server/network/ServerPlayerEntity;getX()D",
+                    target = "Lnet/minecraft/server/level/ServerPlayer;getX()D",
                     ordinal = 5
             ),
             ordinal = 10
@@ -107,15 +108,15 @@ public abstract class ServerPlayNetworkHandlerMixin {
     }
 
     @ModifyArg(
-            method = "onPlayerMove",
+            method = "handleMovePlayer",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/server/network/ServerPlayerEntity;move(Lnet/minecraft/entity/MovementType;Lnet/minecraft/util/math/Vec3d;)V",
+                    target = "Lnet/minecraft/server/level/ServerPlayer;move(Lnet/minecraft/world/entity/MoverType;Lnet/minecraft/world/phys/Vec3;)V",
                     ordinal = 0
             ),
             index = 1
     )
-    private Vec3d modify_onPlayerMove_move_0(Vec3d vec3d) {
+    private Vec3 modify_onPlayerMove_move_0(Vec3 vec3d) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection(this.player);
         if(gravityDirection == Direction.DOWN) {
             return vec3d;
@@ -125,10 +126,10 @@ public abstract class ServerPlayNetworkHandlerMixin {
     }
 
     //@Redirect(
-    //        method = "onVehicleMove",
+    //        method = "handleMoveVehicle",
     //        at = @At(
     //                value = "INVOKE",
-    //                target = "Lnet/minecraft/entity/Entity;getY()D",
+    //                target = "Lnet/minecraft/world/entity/Entity;getY()D",
     //                ordinal = 0
     //        )
     //)
@@ -142,10 +143,10 @@ public abstract class ServerPlayNetworkHandlerMixin {
     //}
 //
     //@Redirect(
-    //        method = "onVehicleMove",
+    //        method = "handleMoveVehicle",
     //        at = @At(
     //                value = "INVOKE",
-    //                target = "Lnet/minecraft/entity/Entity;getY()D",
+    //                target = "Lnet/minecraft/world/entity/Entity;getY()D",
     //                ordinal = 2
     //        )
     //)
@@ -159,14 +160,14 @@ public abstract class ServerPlayNetworkHandlerMixin {
     //}
 
     @ModifyArg(
-            method = "onVehicleMove",
+            method = "handleMoveVehicle",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/entity/Entity;move(Lnet/minecraft/entity/MovementType;Lnet/minecraft/util/math/Vec3d;)V"
+                    target = "Lnet/minecraft/world/entity/Entity;move(Lnet/minecraft/world/entity/MoverType;Lnet/minecraft/world/phys/Vec3;)V"
             ),
             index = 1
     )
-    private Vec3d modify_onVehicleMove_move_0(Vec3d vec3d) {
+    private Vec3 modify_onVehicleMove_move_0(Vec3 vec3d) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection(this.player);
         if(gravityDirection == Direction.DOWN) {
             return vec3d;
@@ -176,10 +177,10 @@ public abstract class ServerPlayNetworkHandlerMixin {
     }
 
     //@ModifyVariable(
-    //        method = "onVehicleMove",
+    //        method = "handleMoveVehicle",
     //        at = @At(
     //                value = "INVOKE",
-    //                target = "Lnet/minecraft/entity/Entity;getX()D",
+    //                target = "Lnet/minecraft/world/entity/Entity;getX()D",
     //                ordinal = 1
     //        ),ordinal = 0
     //)
@@ -194,15 +195,15 @@ public abstract class ServerPlayNetworkHandlerMixin {
 
 
     @ModifyArgs(
-            method = "isEntityOnAir",
+            method = "noBlocksAround",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/util/math/Box;stretch(DDD)Lnet/minecraft/util/math/Box;"
+                    target = "Lnet/minecraft/world/phys/AABB;expandTowards(DDD)Lnet/minecraft/world/phys/AABB;"
             )
     )
     private void modify_onVehicleMove_move_0(Args args) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection(this.player);
-        Vec3d argVec = new Vec3d(args.get(0),args.get(1),args.get(2));
+        Vec3 argVec = new Vec3(args.get(0),args.get(1),args.get(2));
         argVec = RotationUtil.vecWorldToPlayer(argVec, gravityDirection);
 
         args.set(0,argVec.x);
@@ -211,16 +212,16 @@ public abstract class ServerPlayNetworkHandlerMixin {
 
     }
     @ModifyArgs(
-            method = "onPlayerMove",
+            method = "handleMovePlayer",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/server/network/ServerPlayerEntity;handleFall(DDDZ)V",
+                    target = "Lnet/minecraft/server/level/ServerPlayer;doCheckFallDamage(DDDZ)V",
                     ordinal = 0
             )
     )
     private void modify_onPlayerMove_handleFall_0(Args args) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection(this.player);
-        Vec3d argVec = new Vec3d(args.get(0), args.get(1), args.get(2));
+        Vec3 argVec = new Vec3(args.get(0), args.get(1), args.get(2));
         argVec = RotationUtil.vecWorldToPlayer(argVec, gravityDirection);
         args.set(0,argVec.x);
         args.set(1,argVec.y);
@@ -230,25 +231,25 @@ public abstract class ServerPlayNetworkHandlerMixin {
 
     double testvaluey =0;
     @Inject(
-            method = "onPlayerMove",
+            method = "handleMovePlayer",
             at = @At(
                     value = "HEAD"
             )
     )
-    private void test(PlayerMoveC2SPacket packet, CallbackInfo ci) {
+    private void test(ServerboundMovePlayerPacket packet, CallbackInfo ci) {
         testvaluey = this.player.getY();
     }
     @ModifyArgs(
-            method = "onPlayerMove",
+            method = "handleMovePlayer",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/server/network/ServerPlayerEntity;handleFall(DDDZ)V",
+                    target = "Lnet/minecraft/server/level/ServerPlayer;doCheckFallDamage(DDDZ)V",
                     ordinal = 1
             )
     )
     private void modify_onPlayerMove_handleFall_1(Args args) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection(this.player);
-        Vec3d argVec = new Vec3d(args.get(0), this.player.getY()-testvaluey, args.get(2));
+        Vec3 argVec = new Vec3(args.get(0), this.player.getY()-testvaluey, args.get(2));
         argVec = RotationUtil.vecWorldToPlayer(argVec, gravityDirection);
         args.set(0,argVec.x);
         args.set(1,argVec.y);

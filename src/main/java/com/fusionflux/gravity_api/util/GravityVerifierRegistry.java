@@ -2,6 +2,7 @@ package com.fusionflux.gravity_api.util;
 
 import com.fusionflux.gravity_api.GravityChangerMod;
 import com.fusionflux.gravity_api.util.packet.GravityPacket;
+import io.netty.buffer.Unpooled;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -22,6 +23,19 @@ public class GravityVerifierRegistry<T extends GravityPacket> {
     @Nullable
     public VerifierFunction<T> get(ResourceLocation id){
         return map.get(id);
+    }
+
+    /** False for an unknown verifier, and for client data the verifier cannot parse. */
+    public boolean check(@Nullable ResourceLocation id, ServerPlayer player, byte[] info, T packet) {
+        VerifierFunction<T> v = id == null ? null : map.get(id);
+        if (v == null)
+            return false;
+        try {
+            return v.check(player, new FriendlyByteBuf(Unpooled.wrappedBuffer(info)), packet);
+        } catch (RuntimeException e) {
+            GravityChangerMod.LOGGER.warn("Verifier {} rejected malformed info from {}", id, player.getName().getString(), e);
+            return false;
+        }
     }
 
     public interface VerifierFunction<V extends GravityPacket>{

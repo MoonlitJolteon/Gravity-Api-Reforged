@@ -34,7 +34,7 @@ public class DefaultGravityStrengthPacket extends GravityPacket implements Clien
 
     @Override
     public RotationParameters getRotationParameters() {
-        return null;
+        return new RotationParameters();
     }
 
     @Override

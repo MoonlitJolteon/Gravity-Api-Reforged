@@ -3,7 +3,7 @@ package com.fusionflux.gravity_api.api;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.logging.Level;
+import net.minecraft.world.level.Level;
 
 import com.fusionflux.gravity_api.GravityChangerMod;
 import com.fusionflux.gravity_api.RotationAnimation;
@@ -14,6 +14,7 @@ import net.fabricmc.api.Environment;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.Direction;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
@@ -135,19 +136,19 @@ public abstract class GravityChangerAPI {
             if (EntityTags.canChangeGravity(entity)) {
                 maybeGetSafe(GRAVITY_COMPONENT, entity).ifPresent(gc -> {
                     gc.addGravity(gravity, false);
-                    GravityPacketSender.sendToAllClients(entity.getServer(), new UpdateGravityPacket(entity.getId(), gravity, false));
+                    GravityPacketSender.sendToClientsTrackingAndSelf(entity, new UpdateGravityPacket(entity.getId(), gravity, false));
                 });
             }
         }
     }
 
     @Environment(EnvType.CLIENT)
-    public static void addGravityClient(LocalPlayer entity, Gravity gravity) {
+    public static void addGravityClient(LocalPlayer entity, Gravity gravity, ResourceLocation verifier, FriendlyByteBuf verifierInfo) {
         if(onCorrectSide(entity, false)) {
             if (EntityTags.canChangeGravity(entity)) {
                 maybeGetSafe(GRAVITY_COMPONENT, entity).ifPresent(gc -> {
                     gc.addGravity(gravity, false);
-                    GravityPacketSender.sendToServer(new UpdateGravityPacket(gravity, false));
+                    sendVerified(new UpdateGravityPacket(gravity, false), verifier, verifierInfo);
                 });
             }
         }
@@ -172,7 +173,7 @@ public abstract class GravityChangerAPI {
             if (EntityTags.canChangeGravity(entity)) {
                 maybeGetSafe(GRAVITY_COMPONENT, entity).ifPresent(gc -> {
                     gc.setGravity(gravity, false);
-                    GravityPacketSender.sendToAllClients(entity.getServer(), new OverwriteGravityPacket(entity.getId(), gravity, false));
+                    GravityPacketSender.sendToClientsTrackingAndSelf(entity, new OverwriteGravityPacket(entity.getId(), gravity, false));
                 });
             }
         }
@@ -183,7 +184,7 @@ public abstract class GravityChangerAPI {
             if (EntityTags.canChangeGravity(entity)) {
                 maybeGetSafe(GRAVITY_COMPONENT, entity).ifPresent(gc -> {
                     gc.setGravity(gravity, false);
-                    GravityChannel.OVERWRITE_GRAVITY.sendToServer(new OverwriteGravityPacket(gravity, false), verifier, verifierInfo);
+                    sendVerified(new OverwriteGravityPacket(gravity, false), verifier, verifierInfo);
                 });
             }
         }
@@ -198,7 +199,7 @@ public abstract class GravityChangerAPI {
             if (EntityTags.canChangeGravity(entity)) {
                 maybeGetSafe(GRAVITY_COMPONENT, entity).ifPresent(gc -> {
                     gc.invertGravity(isInverted, rotationParameters, false);
-                    GravityChannel.INVERT_GRAVITY.sendToClient(entity, new InvertGravityPacket(isInverted, rotationParameters, false), NetworkUtil.PacketMode.EVERYONE);
+                    GravityPacketSender.sendToClientsTrackingAndSelf(entity, new InvertGravityPacket(entity.getId(), isInverted, rotationParameters, false));
                 });
             }
         }
@@ -209,7 +210,7 @@ public abstract class GravityChangerAPI {
             if (EntityTags.canChangeGravity(entity)) {
                 maybeGetSafe(GRAVITY_COMPONENT, entity).ifPresent(gc -> {
                     gc.setDefaultGravityStrength(strength);
-                    GravityChannel.DEFAULT_GRAVITY_STRENGTH.sendToClient(entity, new DefaultGravityStrengthPacket(strength), NetworkUtil.PacketMode.EVERYONE);
+                    GravityPacketSender.sendToClientsTrackingAndSelf(entity, new DefaultGravityStrengthPacket(entity.getId(), strength));
                 });
             }
         }
@@ -225,7 +226,7 @@ public abstract class GravityChangerAPI {
             if (EntityTags.canChangeGravity(entity)) {
                 maybeGetSafe(GRAVITY_COMPONENT, entity).ifPresent(gc -> {
                     gc.invertGravity(isInverted, rotationParameters, false);
-                    GravityChannel.INVERT_GRAVITY.sendToServer(new InvertGravityPacket(isInverted, rotationParameters, false), verifier, verifierInfo);
+                    sendVerified(new InvertGravityPacket(isInverted, rotationParameters, false), verifier, verifierInfo);
                 });
             }
         }
@@ -240,7 +241,7 @@ public abstract class GravityChangerAPI {
             if (EntityTags.canChangeGravity(entity)) {
                 maybeGetSafe(GRAVITY_COMPONENT, entity).ifPresent(gc -> {
                     gc.clearGravity(rotationParameters, false);
-                    GravityChannel.OVERWRITE_GRAVITY.sendToClient(entity, new OverwriteGravityPacket( new ArrayList<>(), false), NetworkUtil.PacketMode.EVERYONE);
+                    GravityPacketSender.sendToClientsTrackingAndSelf(entity, new OverwriteGravityPacket(entity.getId(),  new ArrayList<>(), false));
                 });
             }
         }
@@ -251,7 +252,7 @@ public abstract class GravityChangerAPI {
             if (EntityTags.canChangeGravity(entity)) {
                 maybeGetSafe(GRAVITY_COMPONENT, entity).ifPresent(gc -> {
                     gc.clearGravity(rotationParameters, false);
-                    GravityChannel.OVERWRITE_GRAVITY.sendToServer(new OverwriteGravityPacket(new ArrayList<>(), false), verifier, verifierInfo);
+                    sendVerified(new OverwriteGravityPacket(new ArrayList<>(), false), verifier, verifierInfo);
                 });
             }
         }
@@ -271,7 +272,7 @@ public abstract class GravityChangerAPI {
             if (EntityTags.canChangeGravity(entity)) {
                 maybeGetSafe(GRAVITY_COMPONENT, entity).ifPresent(gc -> {
                     gc.setDefaultGravityDirection(gravityDirection, rotationParameters, false);
-                    GravityChannel.DEFAULT_GRAVITY.sendToClient(entity, new DefaultGravityPacket(entity.getId(), gravityDirection, rotationParameters, false), NetworkUtil.PacketMode.EVERYONE);
+                    GravityPacketSender.sendToClientsTrackingAndSelf(entity, new DefaultGravityPacket(entity.getId(), gravityDirection, rotationParameters, false));
                 });
             }
         }
@@ -282,7 +283,7 @@ public abstract class GravityChangerAPI {
             if (EntityTags.canChangeGravity(entity)) {
                 maybeGetSafe(GRAVITY_COMPONENT, entity).ifPresent(gc -> {
                     gc.setDefaultGravityDirection(gravityDirection, rotationParameters, false);
-                    GravityChannel.DEFAULT_GRAVITY.sendToServer(new DefaultGravityPacket(gravityDirection, rotationParameters, false), verifier, verifierInfo);
+                    sendVerified(new DefaultGravityPacket(gravityDirection, rotationParameters, false), verifier, verifierInfo);
                 });
             }
         }
@@ -317,6 +318,14 @@ public abstract class GravityChangerAPI {
      */
     public static Vec3 getEyeOffset(Entity entity) {
         return RotationUtil.vecPlayerToWorld(0, (double) entity.getEyeHeight(), 0, getGravityDirection(entity));
+    }
+
+    @Environment(EnvType.CLIENT)
+    private static <P extends GravityPacket & CustomPacketPayload> void sendVerified(P packet, ResourceLocation verifier, FriendlyByteBuf verifierInfo) {
+        packet.verifier = verifier;
+        packet.verifierInfo = new byte[verifierInfo.readableBytes()];
+        verifierInfo.getBytes(verifierInfo.readerIndex(), packet.verifierInfo);
+        GravityPacketSender.sendToServer(packet);
     }
 
     private static boolean onCorrectSide(Entity entity, boolean shouldBeOnServer) {

@@ -7,9 +7,13 @@ import com.fusionflux.gravity_api.util.networking.ClientboundAndServerboundPacke
 import io.netty.buffer.ByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
+import com.fusionflux.gravity_api.util.GravityVerifierRegistry;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 
 public class InvertGravityPacket extends GravityPacket implements ClientboundAndServerboundPacketPayload {
+    public static final GravityVerifierRegistry<InvertGravityPacket> VERIFIERS = new GravityVerifierRegistry<>();
+
     public static StreamCodec<ByteBuf, InvertGravityPacket> STREAM_CODEC = StreamCodec.composite(
             ByteBufCodecs.INT, p -> p.entityId,
             ByteBufCodecs.BOOL, p -> p.inverted,
@@ -43,6 +47,11 @@ public class InvertGravityPacket extends GravityPacket implements ClientboundAnd
     @Override
     public RotationParameters getRotationParameters() {
         return rotationParameters;
+    }
+
+    @Override
+    public boolean verify(ServerPlayer player) {
+        return VERIFIERS.check(verifier, player, verifierInfo, this);
     }
 
     @Override

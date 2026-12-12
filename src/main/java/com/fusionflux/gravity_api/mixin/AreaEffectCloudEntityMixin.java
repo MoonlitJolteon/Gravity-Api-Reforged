@@ -4,8 +4,10 @@ import com.fusionflux.gravity_api.api.GravityChangerAPI;
 import com.fusionflux.gravity_api.util.RotationUtil;
 
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.AreaEffectCloud;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -16,7 +18,7 @@ import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 import java.util.List;
 import java.util.Map;
 
-@Mixin(AreaEffectCloudEntity.class)
+@Mixin(AreaEffectCloud.class)
 public abstract class AreaEffectCloudEntityMixin extends Entity {
 
 
@@ -24,7 +26,7 @@ public abstract class AreaEffectCloudEntityMixin extends Entity {
 
     @Shadow public abstract float getRadius();
 
-    public AreaEffectCloudEntityMixin(EntityType<?> type, World world) {
+    public AreaEffectCloudEntityMixin(EntityType<?> type, Level world) {
         super(type, world);
     }
 
@@ -33,7 +35,7 @@ public abstract class AreaEffectCloudEntityMixin extends Entity {
             method = "tick",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/world/World;addImportantParticle(Lnet/minecraft/particle/ParticleEffect;DDDDDD)V"
+                    target = "Lnet/minecraft/world/level/Level;addAlwaysVisibleParticle(Lnet/minecraft/core/particles/ParticleOptions;DDDDDD)V"
             )
     )
     private void modify_move_multiply_0(Args args) {

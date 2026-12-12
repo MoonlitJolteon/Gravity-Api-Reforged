@@ -8,11 +8,17 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.core.Direction;
+
+import static net.minecraft.commands.Commands.argument;
+import static net.minecraft.commands.Commands.literal;
 
 import java.util.Collection;
 import java.util.Collections;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.Entity;
 
 public class GravityCommand {
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
@@ -23,8 +29,8 @@ public class GravityCommand {
                             .then(argument("priority", IntegerArgumentType.integer())
                                     .then(argument("duration", IntegerArgumentType.integer())
                                             .executes(context -> executeSet(context.getSource(), direction,IntegerArgumentType.getInteger(context, "priority"), IntegerArgumentType.getInteger(context, "duration"), Collections.singleton(context.getSource().getPlayer())))
-                                                .then(argument("entities", EntityArgumentType.entities())
-                                                        .executes(context -> executeSet(context.getSource(), direction, IntegerArgumentType.getInteger(context, "priority"), IntegerArgumentType.getInteger(context, "duration"), EntityArgumentType.getEntities(context, "entities"))))))
+                                                .then(argument("entities", EntityArgument.entities())
+                                                        .executes(context -> executeSet(context.getSource(), direction, IntegerArgumentType.getInteger(context, "priority"), IntegerArgumentType.getInteger(context, "duration"), EntityArgument.getEntities(context, "entities"))))))
             );
         }
 
@@ -32,57 +38,57 @@ public class GravityCommand {
         for (Direction direction : Direction.values())
             literalSetDefault.then(literal(direction.getName())
                     .executes(context -> executeSetDefault(context.getSource(), direction, Collections.singleton(context.getSource().getPlayer())))
-                    .then(argument("entities", EntityArgumentType.entities())
-                            .executes(context -> executeSetDefault(context.getSource(), direction, EntityArgumentType.getEntities(context, "entities")))));
+                    .then(argument("entities", EntityArgument.entities())
+                            .executes(context -> executeSetDefault(context.getSource(), direction, EntityArgument.getEntities(context, "entities")))));
 
         LiteralArgumentBuilder<CommandSourceStack> literalRotate = literal("rotate");
         for (FacingDirection facingDirection : FacingDirection.values())
             literalRotate.then(literal(facingDirection.getName())
                     .executes(context -> executeRotate(context.getSource(), facingDirection, Collections.singleton(context.getSource().getPlayer())))
-                    .then(argument("entities", EntityArgumentType.entities())
-                            .executes(context -> executeRotate(context.getSource(), facingDirection, EntityArgumentType.getEntities(context, "entities")))));
+                    .then(argument("entities", EntityArgument.entities())
+                            .executes(context -> executeRotate(context.getSource(), facingDirection, EntityArgument.getEntities(context, "entities")))));
 
-        dispatcher.register(literal("gravity").requires(source -> source.hasPermissionLevel(2))
+        dispatcher.register(literal("gravity").requires(source -> source.hasPermission(2))
                 .then(literal("get")
                         .executes(context -> executeGet(context.getSource(), context.getSource().getPlayer()))
-                        .then(argument("entities", EntityArgumentType.entity())
-                                .executes(context -> executeGet(context.getSource(), EntityArgumentType.getEntity(context, "entities")))))
+                        .then(argument("entities", EntityArgument.entity())
+                                .executes(context -> executeGet(context.getSource(), EntityArgument.getEntity(context, "entities")))))
                 .then(literal("cleargravity")
                         .executes(context -> executeClearGravity(context.getSource(), Collections.singleton(context.getSource().getPlayer())))
-                        .then(argument("entities", EntityArgumentType.entity())
-                                .executes(context -> executeClearGravity(context.getSource(), EntityArgumentType.getEntities(context, "entities")))))
+                        .then(argument("entities", EntityArgument.entity())
+                                .executes(context -> executeClearGravity(context.getSource(), EntityArgument.getEntities(context, "entities")))))
                 .then(literal("setdefaultstrength")
                         .executes(context -> executeSetDefaultStrength(context.getSource(), DoubleArgumentType.getDouble(context, "double"), Collections.singleton(context.getSource().getPlayer())))
-                        .then(argument("entities", EntityArgumentType.entity()).then(argument("double", DoubleArgumentType.doubleArg())
-                                .executes(context -> executeSetDefaultStrength(context.getSource(), DoubleArgumentType.getDouble(context, "double"), Collections.singleton(EntityArgumentType.getEntity(context, "entities")))))))
+                        .then(argument("entities", EntityArgument.entity()).then(argument("double", DoubleArgumentType.doubleArg())
+                                .executes(context -> executeSetDefaultStrength(context.getSource(), DoubleArgumentType.getDouble(context, "double"), Collections.singleton(EntityArgument.getEntity(context, "entities")))))))
                 .then(literalSet).then(literalSetDefault).then(literalRotate).then(literal("randomise")
                         .executes(context -> executeRandomise(context.getSource(), Collections.singleton(context.getSource().getPlayer())))
-                        .then(argument("entities", EntityArgumentType.entities())
-                                .executes(context -> executeRandomise(context.getSource(), EntityArgumentType.getEntities(context, "entities"))))));
+                        .then(argument("entities", EntityArgument.entities())
+                                .executes(context -> executeRandomise(context.getSource(), EntityArgument.getEntities(context, "entities"))))));
     }
 
     private static void getSendFeedback(CommandSourceStack source, Entity entity, Direction gravityDirection) {
-        Text text = Text.translatable("direction." + gravityDirection.getName());
+        Component text = Component.translatable("direction." + gravityDirection.getName());
         if (source.getEntity() != null && source.getEntity() == entity) {
-            source.sendFeedback(() -> Text.translatable("commands.gravity.get.self", text), true);
+            source.sendSuccess(() -> Component.translatable("commands.gravity.get.self", text), true);
         } else {
-            source.sendFeedback(() -> Text.translatable("commands.gravity.get.other", entity.getDisplayName(), text), true);
+            source.sendSuccess(() -> Component.translatable("commands.gravity.get.other", entity.getDisplayName(), text), true);
         }
     }
 
     private static void getStrengthSendFeedback(CommandSourceStack source, Entity entity, double strength) {
-        Text text = Text.translatable("strength " + strength);
+        Component text = Component.translatable("strength " + strength);
         if (source.getEntity() != null && source.getEntity() == entity) {
-            source.sendFeedback(() -> Text.translatable("commands.gravity.get.self", text), true);
+            source.sendSuccess(() -> Component.translatable("commands.gravity.get.self", text), true);
         } else {
-            source.sendFeedback(() -> Text.translatable("commands.gravity.get.other", entity.getDisplayName(), text), true);
+            source.sendSuccess(() -> Component.translatable("commands.gravity.get.other", entity.getDisplayName(), text), true);
         }
     }
 
     private static int executeGet(CommandSourceStack source, Entity entity) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection(entity);
         getSendFeedback(source, entity, gravityDirection);
-        return gravityDirection.getId();
+        return gravityDirection.get3DDataValue();
     }
 
     private static int executeSet(CommandSourceStack source, Direction gravityDirection,int priority, int durration, Collection<? extends Entity> entities) {
@@ -129,7 +135,7 @@ public class GravityCommand {
             Direction combinedRelativeDirection = switch(relativeDirection) {
                 case DOWN -> Direction.DOWN;
                 case UP -> Direction.UP;
-                case FORWARD, BACKWARD, LEFT, RIGHT -> Direction.fromHorizontal(relativeDirection.getHorizontalOffset() + Direction.fromRotation(entity.getYRot()).getHorizontal());
+                case FORWARD, BACKWARD, LEFT, RIGHT -> Direction.from2DDataValue(relativeDirection.getHorizontalOffset() + Direction.fromYRot(entity.getYRot()).get2DDataValue());
             };
             Direction newGravityDirection = RotationUtil.dirPlayerToWorld(combinedRelativeDirection, gravityDirection);
             GravityChangerAPI.setDefaultGravityDirection(entity, newGravityDirection, new RotationParameters());
@@ -143,7 +149,7 @@ public class GravityCommand {
     private static int executeRandomise(CommandSourceStack source, Collection<? extends Entity> entities) {
         int i = 0;
         for (Entity entity : entities) {
-            Direction gravityDirection = Direction.random(source.getWorld().random);
+            Direction gravityDirection = Direction.getRandom(source.getLevel().random);
             if (GravityChangerAPI.getGravityDirection(entity) != gravityDirection) {
                 GravityChangerAPI.setDefaultGravityDirection(entity, gravityDirection, new RotationParameters());
                 //GravityChangerAPI.updateGravity(entity);

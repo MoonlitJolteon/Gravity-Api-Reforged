@@ -5,27 +5,25 @@ import com.fusionflux.gravity_api.api.GravityChangerAPI;
 import com.fusionflux.gravity_api.util.RotationUtil;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-
+import net.minecraft.core.Direction;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.mob.MobEntity;
-import net.minecraft.util.math.Direction;
-
-@Mixin(MobEntity.class)
+@Mixin(Mob.class)
 public abstract class MobEntityMixin {
     @WrapOperation(
-            method = "tryAttack",
+            method = "doHurtTarget",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/entity/mob/MobEntity;getYaw()F",
+                    target = "Lnet/minecraft/world/entity/Mob;getYRot()F",
                     ordinal = 0
             )
     )
-    private float wrapOperation_tryAttack_getYaw_0(MobEntity attacker, Operation<Float> original, Entity target) {
+    private float wrapOperation_tryAttack_getYaw_0(Mob attacker, Operation<Float> original, Entity target) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection(target);
         if(gravityDirection == Direction.DOWN) {
             return original.call(attacker);
@@ -35,14 +33,14 @@ public abstract class MobEntityMixin {
     }
 
     @WrapOperation(
-            method = "tryAttack",
+            method = "doHurtTarget",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/entity/mob/MobEntity;getYaw()F",
+                    target = "Lnet/minecraft/world/entity/Mob;getYRot()F",
                     ordinal = 1
             )
     )
-    private float wrapOperation_tryAttack_getYaw_1(MobEntity attacker, Operation<Float> original, Entity target) {
+    private float wrapOperation_tryAttack_getYaw_1(Mob attacker, Operation<Float> original, Entity target) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection(target);
         if(gravityDirection == Direction.DOWN) {
             return original.call(attacker);
@@ -52,10 +50,10 @@ public abstract class MobEntityMixin {
     }
 
     @Redirect(
-            method = "lookAtEntity",
+            method = "lookAt",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/entity/LivingEntity;getEyeY()D",
+                    target = "Lnet/minecraft/world/entity/LivingEntity;getEyeY()D",
                     ordinal = 0
             )
     )
@@ -65,14 +63,14 @@ public abstract class MobEntityMixin {
             return livingEntity.getEyeY();
         }
 
-        return livingEntity.getEyePos().y;
+        return livingEntity.getEyePosition().y;
     }
 
     @Redirect(
-            method = "lookAtEntity",
+            method = "lookAt",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/entity/Entity;getX()D",
+                    target = "Lnet/minecraft/world/entity/Entity;getX()D",
                     ordinal = 0
             )
     )
@@ -82,14 +80,14 @@ public abstract class MobEntityMixin {
             return entity.getX();
         }
 
-        return entity.getEyePos().x;
+        return entity.getEyePosition().x;
     }
 
     @Redirect(
-            method = "lookAtEntity",
+            method = "lookAt",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/entity/Entity;getZ()D",
+                    target = "Lnet/minecraft/world/entity/Entity;getZ()D",
                     ordinal = 0
             )
     )
@@ -99,6 +97,6 @@ public abstract class MobEntityMixin {
             return entity.getZ();
         }
 
-        return entity.getEyePos().z;
+        return entity.getEyePosition().z;
     }
 }

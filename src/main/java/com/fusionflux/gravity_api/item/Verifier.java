@@ -2,7 +2,7 @@ package com.fusionflux.gravity_api.item;
 
 import com.fusionflux.gravity_api.GravityChangerMod;
 import com.fusionflux.gravity_api.util.packet.DefaultGravityPacket;
-import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
+import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
@@ -28,7 +28,7 @@ public class Verifier {
     }
 
     public static FriendlyByteBuf packInfo(BlockPos block){
-        var buf = PacketByteBufs.create();
+        var buf = new FriendlyByteBuf(Unpooled.buffer());
         buf.writeBlockPos(block);
         return buf;
     }

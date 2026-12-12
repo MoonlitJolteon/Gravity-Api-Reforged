@@ -5,25 +5,23 @@ import com.fusionflux.gravity_api.api.GravityChangerAPI;
 import com.fusionflux.gravity_api.util.RotationUtil;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-
+import net.minecraft.core.Direction;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.context.UseOnContext;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemUsageContext;
-import net.minecraft.util.math.Direction;
-
-@Mixin(ItemUsageContext.class)
+@Mixin(UseOnContext.class)
 public abstract class ItemUsageContextMixin {
     @WrapOperation(
-            method = "getPlayerYaw",
+            method = "getRotation",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/entity/player/PlayerEntity;getYaw()F",
+                    target = "Lnet/minecraft/world/entity/player/Player;getYRot()F",
                     ordinal = 0
             )
     )
-    private float wrapOperation_getPlayerYaw_getYaw_0(PlayerEntity entity, Operation<Float> original) {
+    private float wrapOperation_getPlayerYaw_getYaw_0(Player entity, Operation<Float> original) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection(entity);
         if(gravityDirection == Direction.DOWN) {
             return original.call(entity);

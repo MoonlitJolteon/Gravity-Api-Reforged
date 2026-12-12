@@ -3,13 +3,12 @@ package com.fusionflux.gravity_api.mixin;
 
 import com.fusionflux.gravity_api.api.GravityChangerAPI;
 import com.fusionflux.gravity_api.util.RotationUtil;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.EntityType;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.projectile.FireworkRocketEntity;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.World;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.projectile.FireworkRocketEntity;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -19,10 +18,10 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 @Mixin(FireworkRocketEntity.class)
 public abstract class FireworkRocketEntityMixin extends Entity{
 
-    @Shadow private @Nullable LivingEntity shooter;
+    @Shadow private @Nullable LivingEntity attachedToEntity;
 
 
-    public FireworkRocketEntityMixin(EntityType<?> type, World world) {
+    public FireworkRocketEntityMixin(EntityType<?> type, Level world) {
         super(type, world);
     }
 
@@ -42,9 +41,9 @@ public abstract class FireworkRocketEntityMixin extends Entity{
             )
             ,ordinal = 0
     )
-    public Vec3d tick(Vec3d value) {
-        if(shooter != null) {
-            value = RotationUtil.vecWorldToPlayer(value, GravityChangerAPI.getGravityDirection(shooter));
+    public Vec3 tick(Vec3 value) {
+        if(attachedToEntity != null) {
+            value = RotationUtil.vecWorldToPlayer(value, GravityChangerAPI.getGravityDirection(attachedToEntity));
         }
         return value;
     }
@@ -53,13 +52,13 @@ public abstract class FireworkRocketEntityMixin extends Entity{
    //         method = "tick",
    //         at = @At(
    //                 value = "INVOKE_ASSIGN",
-   //                 target = "Lnet/minecraft/entity/LivingEntity;getRotationVector()Lnet/minecraft/util/math/Vec3d;",
+   //                 target = "Lnet/minecraft/world/entity/LivingEntity;getLookAngle()Lnet/minecraft/world/phys/Vec3;",
    //                 ordinal = 0
    //         )
    // )
    // private Vec3d modify_tick_Vec3d_0(Vec3d vec3d) {
-   //     assert this.shooter != null;
-   //     Direction gravityDirection = ((EntityAccessor) this.shooter).gravitychanger$getAppliedGravityDirection();
+   //     assert this.attachedToEntity != null;
+   //     Direction gravityDirection = ((EntityAccessor) this.attachedToEntity).gravitychanger$getAppliedGravityDirection();
    //     if(gravityDirection == Direction.DOWN) {
    //         return vec3d;
    //     }

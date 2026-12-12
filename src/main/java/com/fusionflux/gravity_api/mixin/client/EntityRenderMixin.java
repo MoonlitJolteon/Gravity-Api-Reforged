@@ -5,13 +5,9 @@ import com.fusionflux.gravity_api.api.GravityChangerAPI;
 import com.fusionflux.gravity_api.util.CompatMath;
 import com.fusionflux.gravity_api.util.RotationUtil;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.entity.EntityRenderDispatcher;
-import net.minecraft.client.render.entity.EntityRenderer;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.Entity;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.Direction;
+import net.minecraft.client.renderer.entity.EntityRenderer;
+import net.minecraft.core.Direction;
+import net.minecraft.world.entity.Entity;
 import org.joml.Quaternionf;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -20,10 +16,10 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 @Mixin(EntityRenderer.class)
 public abstract class EntityRenderMixin {
     //@Redirect(
-    //        method = "renderLabelIfPresent",
+    //        method = "renderNameTag",
     //        at = @At(
     //                value = "INVOKE",
-    //                target = "Lnet/minecraft/client/render/entity/EntityRenderDispatcher;getRotation()Lnet/minecraft/util/math/Quaternion;",
+    //                target = "Lnet/minecraft/client/renderer/entity/EntityRenderDispatcher;getRotation()Lnet/minecraft/util/math/Quaternion;",
     //                ordinal = 0
     //        )
     //)
@@ -41,10 +37,10 @@ public abstract class EntityRenderMixin {
 
 
     @ModifyExpressionValue(
-            method = "renderLabelIfPresent",
+            method = "renderNameTag",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/client/render/entity/EntityRenderDispatcher;getRotation()Lorg/joml/Quaternionf;",
+                    target = "Lnet/minecraft/client/renderer/entity/EntityRenderDispatcher;cameraOrientation()Lorg/joml/Quaternionf;",
                     ordinal = 0
             )
     )
