@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.munebase.gravity_api.mixin.compat",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "SableSubLevelEntityCollisionMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

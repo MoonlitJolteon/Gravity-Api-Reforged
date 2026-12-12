@@ -1,0 +1,44 @@
+package dev.munebase.gravity_api.util;
+
+import dev.munebase.gravity_api.GravityChangerMod;
+import dev.munebase.gravity_api.util.packet.GravityPacket;
+import io.netty.buffer.Unpooled;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.HashMap;
+import java.util.Map;
+
+public class GravityVerifierRegistry<T extends GravityPacket> {
+    private final Map<ResourceLocation, VerifierFunction<T>> map = new HashMap<>();
+
+    public void register(ResourceLocation id, VerifierFunction<T> func){
+        if(map.containsKey(id))
+            GravityChangerMod.LOGGER.error(new Exception("Verifier function already set for identifier "+id));
+        map.put(id, func);
+    }
+
+    @Nullable
+    public VerifierFunction<T> get(ResourceLocation id){
+        return map.get(id);
+    }
+
+    /** False for an unknown verifier, and for client data the verifier cannot parse. */
+    public boolean check(@Nullable ResourceLocation id, ServerPlayer player, byte[] info, T packet) {
+        VerifierFunction<T> v = id == null ? null : map.get(id);
+        if (v == null)
+            return false;
+        try {
+            return v.check(player, new FriendlyByteBuf(Unpooled.wrappedBuffer(info)), packet);
+        } catch (RuntimeException e) {
+            GravityChangerMod.LOGGER.warn("Verifier {} rejected malformed info from {}", id, player.getName().getString(), e);
+            return false;
+        }
+    }
+
+    public interface VerifierFunction<V extends GravityPacket>{
+        boolean check(ServerPlayer player, FriendlyByteBuf verifierInfo, V packet);
+    }
+}

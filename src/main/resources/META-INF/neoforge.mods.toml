@@ -1,0 +1,34 @@
+modLoader = "javafml"
+loaderVersion = "${loader_version_range}"
+license = "${mod_license}"
+issueTrackerURL = "https://github.com/Fusion-Flux/GravityChanger/issues"
+
+[[mods]]
+modId = "${mod_id}"
+version = "${mod_version}"
+displayName = "${mod_name}"
+logoFile = "assets/gravity_api/icon.png"
+authors = "${mod_authors}"
+description = '''Lets you change player gravity'''
+
+[[mixins]]
+config = "gravity_api.mixins.json"
+
+# Sable (Create: Aeronautics) ship-collision compatibility; only loaded when Sable is installed
+[[mixins]]
+config = "gravity_api.compat.sable.mixins.json"
+requiredMods = ["sable"]
+
+[[dependencies.${mod_id}]]
+modId = "neoforge"
+type = "required"
+versionRange = "${neoforge_version_range}"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.${mod_id}]]
+modId = "minecraft"
+type = "required"
+versionRange = "${minecraft_version_range}"
+ordering = "NONE"
+side = "BOTH"
