@@ -2,6 +2,7 @@ plugins {
 	id 'java-library'
 	id 'maven-publish'
 	id 'net.neoforged.moddev' version '2.0.150'
+	id 'com.modrinth.minotaur' version '2.10.0'
 }
 
 version = mod_version
@@ -42,6 +43,15 @@ neoForge {
 	}
 }
 
+repositories {
+	maven { url = 'https://api.modrinth.com/maven' }
+}
+
+dependencies {
+	// Runtime only, so runClient/runServer catch mixin clashes with Sable; the code itself reaches Sable reflectively.
+	runtimeOnly "maven.modrinth:sable:${sable_version}"
+}
+
 tasks.withType(ProcessResources).configureEach {
 	var replaceProperties = [
 		mod_id: mod_id, mod_name: mod_name, mod_version: mod_version, mod_license: mod_license, mod_authors: mod_authors,
@@ -70,4 +80,15 @@ publishing {
 			from components.java
 		}
 	}
+}
+
+modrinth {
+	token = providers.gradleProperty('modrinthApiToken')
+	projectId = 'gravity-api-munedock'
+	versionNumber = mod_version
+	versionType = 'release'
+	uploadFile = jar
+	gameVersions = [minecraft_version]
+	loaders = ['neoforge']
+	changelog = providers.environmentVariable('CHANGELOG').getOrElse('')
 }

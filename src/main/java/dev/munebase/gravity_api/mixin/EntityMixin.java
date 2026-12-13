@@ -36,6 +36,8 @@ import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
 
 import java.util.List;
+import java.util.Optional;
+import net.minecraft.commands.arguments.EntityAnchorArgument;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -159,16 +161,78 @@ public abstract class EntityMixin{
         cir.setReturnValue(RotationUtil.vecPlayerToWorld(cir.getReturnValue(), gravityDirection));
     }
 
-    @Inject(
-            method = "getBlockPosBelowThatAffectsMyMovement",
-            at = @At("HEAD"),
-            cancellable = true
-    )
-    private void inject_getVelocityAffectingPos(CallbackInfoReturnable<BlockPos> cir) {
-        Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
+    @Shadow
+    private boolean onGroundNoBlocks;
+
+    // Vanilla 1.21.1 checkSupportingBlock with its thin slab under the feet built in the player frame, so every
+    // "what am I standing on" lookup (getOnPos, getBlockStateOn, footsteps, friction, isSupportedBy) follows gravity.
+    // movement arrives player-relative: move()'s pop() hooks above convert it before setOnGroundWithMovement.
+    @Inject(method = "checkSupportingBlock", at = @At("HEAD"), cancellable = true)
+    private void gravity_api$checkSupportingBlock(boolean onGround, @Nullable Vec3 movement, CallbackInfo ci) {
+        Entity self = (Entity) (Object) this;
+        Direction gravityDirection = GravityChangerAPI.getGravityDirection(self);
+        if (gravityDirection == Direction.DOWN) return;
+        ci.cancel();
+
+        if (!onGround) {
+            this.onGroundNoBlocks = false;
+            self.mainSupportingBlockPos = Optional.empty();
+            return;
+        }
+        AABB box = RotationUtil.boxWorldToPlayer(this.getBoundingBox(), gravityDirection);
+        AABB feet = new AABB(box.minX, box.minY - 1.0E-6D, box.minZ, box.maxX, box.minY, box.maxZ);
+        Optional<BlockPos> found = self.level().findSupportingBlock(self, RotationUtil.boxPlayerToWorld(feet, gravityDirection));
+        if (found.isPresent() || this.onGroundNoBlocks) {
+            self.mainSupportingBlockPos = found;
+        } else if (movement != null) {
+            found = self.level().findSupportingBlock(self, RotationUtil.boxPlayerToWorld(feet.move(-movement.x, 0.0D, -movement.z), gravityDirection));
+            self.mainSupportingBlockPos = found;
+        }
+        this.onGroundNoBlocks = found.isEmpty();
+    }
+
+    // Vanilla 1.21.1 getOnPos(float) along gravity. Covers getOnPos(), getOnPosLegacy(), getBlockPosBelowThatAffectsMyMovement()
+    // and the item / XP orb overrides that call getOnPos(0.999999F). The fence-top (collisionExtendsVertically) case only
+    // exists for world-down, so it is skipped here.
+    @Inject(method = "getOnPos(F)Lnet/minecraft/core/BlockPos;", at = @At("HEAD"), cancellable = true)
+    private void gravity_api$getOnPos(float offset, CallbackInfoReturnable<BlockPos> cir) {
+        Entity self = (Entity) (Object) this;
+        Direction gravityDirection = GravityChangerAPI.getGravityDirection(self);
         if (gravityDirection == Direction.DOWN) return;
 
-        cir.setReturnValue(CompatMath.fastBlockPos(this.position.add(Vec3.atLowerCornerOf(gravityDirection.getNormal()).scale(0.5000001D))));
+        Optional<BlockPos> supporting = self.mainSupportingBlockPos;
+        if (supporting.isPresent() && !(offset > 1.0E-5F)) {
+            cir.setReturnValue(supporting.get());
+            return;
+        }
+        BlockPos below = CompatMath.fastBlockPos(this.position.add(Vec3.atLowerCornerOf(gravityDirection.getNormal()).scale(offset)));
+        if (supporting.isEmpty()) {
+            cir.setReturnValue(below);
+            return;
+        }
+        // vanilla's atY(floor(y - offset)): keep the supporting block's sideways position, take the depth from the offset point
+        BlockPos pos = supporting.get();
+        cir.setReturnValue(switch (gravityDirection.getAxis()) {
+            case X -> new BlockPos(below.getX(), pos.getY(), pos.getZ());
+            case Y -> new BlockPos(pos.getX(), below.getY(), pos.getZ());
+            case Z -> new BlockPos(pos.getX(), pos.getY(), below.getZ());
+        });
+    }
+
+    // Rotations are player-relative under changed gravity, but lookAt (/tp facing, /teleport ... facing) builds them from a
+    // world vector. Hand vanilla a target whose offset from its anchor point is that vector in the player frame.
+    @ModifyVariable(
+            method = "lookAt(Lnet/minecraft/commands/arguments/EntityAnchorArgument$Anchor;Lnet/minecraft/world/phys/Vec3;)V",
+            at = @At("HEAD"),
+            argsOnly = true
+    )
+    private Vec3 gravity_api$lookAtInPlayerFrame(Vec3 target, @Local(argsOnly = true) EntityAnchorArgument.Anchor anchor) {
+        Entity self = (Entity) (Object) this;
+        Direction gravityDirection = GravityChangerAPI.getGravityDirection(self);
+        if (gravityDirection == Direction.DOWN) return target;
+
+        Vec3 from = anchor == EntityAnchorArgument.Anchor.EYES ? this.getEyePosition() : this.position;
+        return anchor.apply(self).add(RotationUtil.vecWorldToPlayer(target.subtract(from), gravityDirection));
     }
 
     // NeoForge's EntityTickEvent skips passengers, which tick through rideTick
@@ -350,18 +414,6 @@ public abstract class EntityMixin{
         this.gravity_api$collidedMovement = null;
     }
 
-    @Inject(
-            method = "getOnPosLegacy",
-            at = @At("HEAD"),
-            cancellable = true
-    )
-    private void inject_getLandingPos(CallbackInfoReturnable<BlockPos> cir) {
-        Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
-        if (gravityDirection == Direction.DOWN) return;
-        BlockPos blockPos = CompatMath.fastBlockPos(RotationUtil.vecPlayerToWorld(0.0D, -0.20000000298023224D, 0.0D, gravityDirection).add(this.position));
-        cir.setReturnValue(blockPos);
-    }
-
     @ModifyVariable(
             method = "collide(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;",
             at = @At(
@@ -421,6 +473,24 @@ public abstract class EntityMixin{
         args.set(0, rotate.x);
         args.set(1, rotate.y);
         args.set(2, rotate.z);
+    }
+
+    // Leash pulls add a world-space vector to the player-space velocity. Wrapping the call site (not
+    // Leashable's private method, which Sable @Overwrites) also covers Boat and any mod's own pull.
+    @WrapOperation(
+            method = "baseTick",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Leashable;tickLeash(Lnet/minecraft/world/entity/Entity;)V")
+    )
+    private void gravity_api$leashPullInEntityFrame(Entity leashed, Operation<Void> original) {
+        Direction gravityDirection = GravityChangerAPI.getGravityDirection(leashed);
+        if (gravityDirection == Direction.DOWN) {
+            original.call(leashed);
+            return;
+        }
+        Vec3 before = leashed.getDeltaMovement();
+        original.call(leashed);
+        Vec3 pull = leashed.getDeltaMovement().subtract(before);
+        leashed.setDeltaMovement(before.add(RotationUtil.vecWorldToPlayer(pull, gravityDirection)));
     }
 
     // 1.21 step-up tries candidate heights with collideWithShapes directly: player-space in, player-space out

@@ -5,6 +5,8 @@ import dev.munebase.gravity_api.api.GravityChangerAPI;
 import dev.munebase.gravity_api.util.RotationUtil;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import net.minecraft.core.Direction;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -70,5 +72,14 @@ public abstract class FishingBobberEntityMixin extends Entity {
     @ModifyConstant(method = "tick", constant = @Constant(doubleValue = -0.03))
     private double multiplyGravity(double constant) {
         return constant * GravityChangerAPI.getGravityStrength(this);
+    }
+
+    // pullEntity adds a world-space pull to the hooked entity's velocity, which is stored player-relative
+    @ModifyArg(
+            method = "pullEntity",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/phys/Vec3;add(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;")
+    )
+    private Vec3 gravity_api$pullInTargetFrame(Vec3 pull, @Local(argsOnly = true) Entity pulled) {
+        return RotationUtil.vecWorldToPlayer(pull, GravityChangerAPI.getGravityDirection(pulled));
     }
 }
