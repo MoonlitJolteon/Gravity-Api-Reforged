@@ -22,11 +22,6 @@ public abstract class ItemUsageContextMixin {
             )
     )
     private float wrapOperation_getPlayerYaw_getYaw_0(Player entity, Operation<Float> original) {
-        Direction gravityDirection = GravityChangerAPI.getGravityDirection(entity);
-        if(gravityDirection == Direction.DOWN) {
-            return original.call(entity);
-        }
-
-        return RotationUtil.rotPlayerToWorld(original.call(entity), entity.getXRot(), gravityDirection).x;
+        return RotationUtil.rotPlayerToWorld(original.call(entity), entity.getXRot(), entity).x;
     }
 }

@@ -22,6 +22,11 @@ public class RotationAnimation {
     private long endTimeMs;
     
     public void applyRotationAnimation(Direction newGravity, Direction prevGravity, long durationTimeMs, Entity entity, long timeMs, boolean rotateView) {
+        applyRotationAnimation(newGravity, axis(newGravity), prevGravity, axis(prevGravity), durationTimeMs, entity, timeMs, rotateView);
+    }
+
+    /** Vectors are the gravity vectors behind each direction, so off-axis gravity animates its tilt too. */
+    public void applyRotationAnimation(Direction newGravity, Vec3 newVector, Direction prevGravity, Vec3 prevVector, long durationTimeMs, Entity entity, long timeMs, boolean rotateView) {
         if (durationTimeMs == 0) {
             inAnimation = false;
             return;
@@ -29,19 +34,19 @@ public class RotationAnimation {
         
         Validate.notNull(entity);
         
-        Vec3 newLookingDirection = getNewLookingDirection(newGravity, prevGravity, entity);
+        Vec3 newLookingDirection = getNewLookingDirection(newVector, prevGravity, prevVector, entity);
 
         Quaternionf oldViewRotation = QuaternionUtil.getViewRotation(entity.getXRot(), entity.getYRot());
 
-        Quaternionf currentAnimatedGravityRotation = getCurrentGravityRotation(prevGravity, timeMs);
+        Quaternionf currentAnimatedGravityRotation = getCurrentGravityRotation(prevGravity, prevVector, timeMs);
         
         // camera rotation = view rotation(pitch and yaw) * gravity rotation(animated)
         Quaternionf currentAnimatedCameraRotation = QuaternionUtil.mult(oldViewRotation, currentAnimatedGravityRotation);
 
-        Quaternionf newEndGravityRotation = RotationUtil.getWorldRotationQuaternion(newGravity);
+        Quaternionf newEndGravityRotation = RotationUtil.getWorldRotationQuaternion(newGravity, newVector);
         
         Vector2f newYawAndPitch = RotationUtil.vecToRot(
-            RotationUtil.vecWorldToPlayer(newLookingDirection, newGravity)
+            RotationUtil.viewWorldToPlayer(newLookingDirection, newGravity, newVector)
         );
         float newPitch = newYawAndPitch.y;
         float newYaw = newYawAndPitch.x;
@@ -73,21 +78,22 @@ public class RotationAnimation {
     }
     
     private Vec3 getNewLookingDirection(
-        Direction newGravity, Direction prevGravity, Entity player
+        Vec3 newVector, Direction prevGravity, Vec3 prevVector, Entity player
     ) {
-        Vec3 oldLookingDirection = RotationUtil.vecPlayerToWorld(
+        Vec3 oldLookingDirection = RotationUtil.viewPlayerToWorld(
             RotationUtil.rotToVec(player.getYRot(), player.getXRot()),
-            prevGravity
+            prevGravity, prevVector
         );
         
-        if (newGravity == prevGravity.getOpposite()) {
+        double dot = newVector.dot(prevVector);
+        if (dot < -0.9999999D) {
             return oldLookingDirection.multiply(-1, -1, -1);
         }
+        if (dot > 0.9999999D) {
+            return oldLookingDirection; // only the snapped axis changed: keep looking where you were
+        }
 
-        Quaternionf deltaRotation = QuaternionUtil.getRotationBetween(
-                Vec3.atLowerCornerOf(prevGravity.getNormal()),
-                Vec3.atLowerCornerOf(newGravity.getNormal())
-        );
+        Quaternionf deltaRotation = QuaternionUtil.getRotationBetween(prevVector, newVector);
         
         Vector3f lookingDirection = new Vector3f((float) oldLookingDirection.x,(float) oldLookingDirection.y,(float) oldLookingDirection.z);
         lookingDirection.rotate(deltaRotation);
@@ -95,13 +101,18 @@ public class RotationAnimation {
     }
     
     public Quaternionf getCurrentGravityRotation(Direction currentGravity, long timeMs) {
+        return getCurrentGravityRotation(currentGravity, axis(currentGravity), timeMs);
+    }
+
+    /** The view-frame rotation (tilt included) the camera and model use right now. */
+    public Quaternionf getCurrentGravityRotation(Direction currentGravity, Vec3 gravityVector, long timeMs) {
         
         if (timeMs > endTimeMs) {
             inAnimation = false;
         }
         
         if (!inAnimation) {
-            return RotationUtil.getWorldRotationQuaternion(currentGravity);
+            return RotationUtil.getWorldRotationQuaternion(currentGravity, gravityVector);
         }
         
         double delta = (double) (timeMs - startTimeMs) / (endTimeMs - startTimeMs);
@@ -115,6 +126,10 @@ public class RotationAnimation {
         );
     }
     
+    private static Vec3 axis(Direction direction) {
+        return Vec3.atLowerCornerOf(direction.getNormal());
+    }
+
     private static float mapProgress(float delta) {
         return Mth.clamp((delta * delta * (3 - 2 * delta)), 0, 1);
     }

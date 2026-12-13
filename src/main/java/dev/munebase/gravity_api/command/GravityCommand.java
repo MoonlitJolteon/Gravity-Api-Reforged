@@ -8,6 +8,7 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
 
 import static net.minecraft.commands.Commands.argument;
 import static net.minecraft.commands.Commands.literal;
@@ -19,6 +20,7 @@ import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
 
 public class GravityCommand {
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
@@ -33,6 +35,16 @@ public class GravityCommand {
                                                         .executes(context -> executeSet(context.getSource(), direction, IntegerArgumentType.getInteger(context, "priority"), IntegerArgumentType.getInteger(context, "duration"), EntityArgument.getEntities(context, "entities"))))))
             );
         }
+
+        literalSet.then(literal("vector")
+                .then(argument("x", DoubleArgumentType.doubleArg())
+                        .then(argument("y", DoubleArgumentType.doubleArg())
+                                .then(argument("z", DoubleArgumentType.doubleArg())
+                                        .then(argument("priority", IntegerArgumentType.integer())
+                                                .then(argument("duration", IntegerArgumentType.integer())
+                                                        .executes(context -> executeSetVector(context, Collections.singleton(context.getSource().getPlayer())))
+                                                        .then(argument("entities", EntityArgument.entities())
+                                                                .executes(context -> executeSetVector(context, EntityArgument.getEntities(context, "entities"))))))))));
 
         LiteralArgumentBuilder<CommandSourceStack> literalSetDefault = literal("set");
         for (Direction direction : Direction.values())
@@ -99,6 +111,22 @@ public class GravityCommand {
                 //getSendFeedback(source, entity, gravityDirection);
                 i++;
             //}
+        }
+        return i;
+    }
+
+    private static int executeSetVector(CommandContext<CommandSourceStack> context, Collection<? extends Entity> entities) {
+        Vec3 vector = new Vec3(DoubleArgumentType.getDouble(context, "x"), DoubleArgumentType.getDouble(context, "y"), DoubleArgumentType.getDouble(context, "z"));
+        if (vector.lengthSqr() < 1.0E-12D) {
+            context.getSource().sendFailure(Component.literal("Gravity vector can't be zero"));
+            return 0;
+        }
+        int priority = IntegerArgumentType.getInteger(context, "priority");
+        int duration = IntegerArgumentType.getInteger(context, "duration");
+        int i = 0;
+        for (Entity entity : entities) {
+            GravityChangerAPI.addGravity(entity, new Gravity(vector, priority, 1, duration, "command"));
+            i++;
         }
         return i;
     }

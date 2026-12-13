@@ -13,6 +13,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.AreaEffectCloud;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.projectile.FireworkRocketEntity;
 import net.minecraft.world.entity.projectile.FishingHook;
@@ -33,6 +34,7 @@ import java.util.Objects;
 
 public class GravityDirectionComponent implements GravityComponent {
     Direction gravityDirection = Direction.DOWN;
+    Vec3 gravityVector = new Vec3(0, -1, 0); // applied together with gravityDirection, which is this snapped to an axis
     Direction defaultGravityDirection = Direction.DOWN;
 
     double defaultGravityStrength = GravityChangerConfig.worldDefaultGravityStrength;
@@ -237,37 +239,67 @@ public class GravityDirectionComponent implements GravityComponent {
     @Override
     public void updateGravity(RotationParameters rotationParameters, boolean initialGravity) {
         if (canChangeGravity()) {
+            Vec3 newVector = getActualGravityVector();
+            Vec3 oldVector = gravityVector;
             Direction newGravity = getActualGravityDirection();
             Direction oldGravity = gravityDirection;
-            if (oldGravity != newGravity) {
+            if (oldGravity != newGravity || !sameVector(oldVector, newVector)) {
                 long timeMs = entity.level().getGameTime() * 50;
                 if(entity.level().isClientSide) {
                     animation.applyRotationAnimation(
-                            newGravity, oldGravity,
+                            newGravity, newVector, oldGravity, oldVector,
                             initialGravity ? 0 : rotationParameters.rotationTime(),
                             entity, timeMs, rotationParameters.rotateView()
                     );
                 }
                 gravityDirection = newGravity;
-                prevGravityDirection = oldGravity;
-                onGravityChanged(oldGravity, newGravity, rotationParameters, initialGravity);
+                gravityVector = newVector;
+                if (oldGravity != newGravity) {
+                    prevGravityDirection = oldGravity;
+                    onGravityChanged(oldGravity, newGravity, rotationParameters, initialGravity);
+                }
             }
         }
+    }
+
+    private static boolean sameVector(Vec3 a, Vec3 b) {
+        return a.distanceToSqr(b) < 1.0E-12D;
     }
     
     @Override
     public Direction getActualGravityDirection() {
+        return RotationUtil.snapGravity(getActualGravityVector(), gravityDirection);
+    }
+
+    @Override
+    public Vec3 getGravityVector() {
+        return canChangeGravity() ? gravityVector : DOWN;
+    }
+
+    private Vec3 getActualGravityVector() {
         // beds are built for normal gravity: sleep the right way up, wake into your own gravity
-        if (entity instanceof LivingEntity living && living.isSleeping()) return Direction.DOWN;
-        Direction newGravity = getDefaultGravityDirection();
+        if (!canChangeGravity() || entity instanceof LivingEntity living && living.isSleeping()) return DOWN;
         Gravity highestPriority = getHighestPriority();
-        if (highestPriority != null) {
-            newGravity = highestPriority.direction();
-        }
-        if (isInverted) {
-            newGravity = newGravity.getOpposite();
-        }
-        return newGravity;
+        Vec3 vector = highestPriority != null ? highestPriority.vector() : Vec3.atLowerCornerOf(getDefaultGravityDirection().getNormal());
+        return isInverted ? vector.reverse() : vector;
+    }
+
+    private static final Vec3 DOWN = new Vec3(0, -1, 0);
+
+    /**
+     * Vanilla already pulled along the snapped axis (player-space -y); add what's missing so the total pull is along
+     * the vector. Off-axis gravity has a sideways part on a flat floor, so entities slide: that's intended.
+     * Players get this inside travel instead (LivingEntityMixin), ahead of air drag, so their jumps stay straight.
+     * shortcut: living entities on land only (fluids, items and projectiles keep the snapped pull), extend when needed.
+     */
+    private void applyOffAxisPull() {
+        if (!(entity instanceof LivingEntity living) || entity instanceof Player || !entity.isControlledByLocalInstance()) return;
+        if (entity.isPassenger() || entity.isInWater() || entity.isInLava() || living.isFallFlying()) return;
+        double gravity = entity.getGravity();
+        if (gravity == 0) return;
+        Vec3 missing = RotationUtil.missingPull(getGravityDirection(), getGravityVector());
+        if (missing == null) return;
+        entity.setDeltaMovement(entity.getDeltaMovement().add(missing.scale(gravity)));
     }
 
     @Nullable
@@ -355,7 +387,15 @@ public class GravityDirectionComponent implements GravityComponent {
             ArrayList<Gravity> newGravityList = new ArrayList<>();
             if (listSize != 0) {
                 for (int index = 0; index < listSize; index++) {
-                    Gravity newGravity = new Gravity(
+                    // saves from before vector gravity only have the direction
+                    Gravity newGravity = nbt.contains("GravityVectorX " + index, Tag.TAG_DOUBLE)
+                        ? new Gravity(
+                            new Vec3(nbt.getDouble("GravityVectorX " + index), nbt.getDouble("GravityVectorY " + index), nbt.getDouble("GravityVectorZ " + index)),
+                            nbt.getInt("GravityPriority " + index),
+                            nbt.getDouble("GravityStrength " + index),
+                            nbt.getInt("GravityDuration " + index),
+                            nbt.getString("GravitySource " + index))
+                        : new Gravity(
                         Direction.from3DDataValue(nbt.getInt("GravityDirection " + index)),
                             nbt.getInt("GravityPriority " + index),
                             nbt.getDouble("GravityStrength " + index),
@@ -387,6 +427,9 @@ public class GravityDirectionComponent implements GravityComponent {
         for (Gravity temp : getGravity()) {
             if (temp.direction() != null && temp.source() != null) {
                 nbt.putInt("GravityDirection " + index, temp.direction().get3DDataValue());
+                nbt.putDouble("GravityVectorX " + index, temp.vector().x);
+                nbt.putDouble("GravityVectorY " + index, temp.vector().y);
+                nbt.putDouble("GravityVectorZ " + index, temp.vector().z);
                 nbt.putInt("GravityPriority " + index, temp.priority());
                 nbt.putDouble("GravityStrength " + index, temp.strength());
                 nbt.putInt("GravityDuration " + index, temp.duration());
@@ -403,9 +446,10 @@ public class GravityDirectionComponent implements GravityComponent {
 
     @Override
     public void tick(){
+        applyOffAxisPull();
         // falling asleep or waking changes getActualGravityDirection; each side notices here, no packet needed.
         // Lying down is instant (initialGravity) so the sleeper stays in the bed; waking animates and lifts you clear of it.
-        if (getActualGravityDirection() != gravityDirection) {
+        if (getActualGravityDirection() != gravityDirection || !sameVector(getActualGravityVector(), gravityVector)) {
             boolean fellAsleep = entity instanceof LivingEntity living && living.isSleeping();
             updateGravity(new RotationParameters(), fellAsleep);
         }

@@ -5,6 +5,7 @@ import dev.munebase.gravity_api.api.RotationParameters;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.ApiStatus;
 
 import java.util.List;
@@ -37,6 +38,9 @@ public interface GravityComponent {
 
     double getDefaultGravityStrength();
     Direction getActualGravityDirection();
+
+    /** Applied unit world-space pull, possibly off-axis. getGravityDirection is this snapped to an axis for collision. */
+    Vec3 getGravityVector();
 
     List<Gravity> getGravity();
 

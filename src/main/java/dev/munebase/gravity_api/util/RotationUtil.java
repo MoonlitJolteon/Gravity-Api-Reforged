@@ -7,6 +7,8 @@ import java.util.Map;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Vec3i;
 import net.minecraft.util.Mth;
+import dev.munebase.gravity_api.api.GravityChangerAPI;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
@@ -15,6 +17,7 @@ import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.jetbrains.annotations.Nullable;
 
 public abstract class RotationUtil {
     record VecTransform(Vec3i pos, Vec3i sign){}
@@ -93,6 +96,17 @@ public abstract class RotationUtil {
                 DIR_WORLD_TO_PLAYER[gravityDirection.get3DDataValue()][direction.get3DDataValue()] = Direction.getNearest(directionVector.x, directionVector.y, directionVector.z);
             }
         }
+    }
+
+    /**
+     * The axis collision uses for an off-axis gravity vector: the nearest one, except that current is kept until
+     * another axis is clearly closer, so a vector near 45° doesn't flip the hitbox back and forth.
+     */
+    public static Direction snapGravity(Vec3 gravity, Direction current) {
+        Direction nearest = Direction.getNearest(gravity.x, gravity.y, gravity.z);
+        Vec3 unit = gravity.normalize();
+        double margin = 0.05D; // dot product, about 3° either side of the 45° boundary
+        return unit.dot(Vec3.atLowerCornerOf(current.getNormal())) + margin >= unit.dot(Vec3.atLowerCornerOf(nearest.getNormal())) ? current : nearest;
     }
 
     public static Direction dirWorldToPlayer(Direction direction, Direction gravityDirection) {
@@ -256,6 +270,95 @@ public abstract class RotationUtil {
 
     public static Quaternionf getWorldRotationQuaternion(Direction gravityDirection) {
         return getRotationBetween(gravityDirection, Direction.DOWN);
+    }
+
+    /*
+     * Off-axis gravity has two frames. The snapped frame (gravityDirection) holds velocity, collision and positions.
+     * The view frame is the snapped frame tilted onto the gravity vector; yaw/pitch, the camera and the model live in it.
+     * The tilt is the world rotation taking the vector onto the snapped axis; snapGravity's hysteresis keeps it under ~48°.
+     */
+
+    /** The tilt from gravityVector onto gravityDirection's axis, or null when the vector is on that axis. */
+    public static @Nullable Quaternionf getTilt(Vec3 gravityVector, Direction gravityDirection) {
+        Vec3 axis = Vec3.atLowerCornerOf(gravityDirection.getNormal());
+        if (gravityVector.dot(axis) > 0.9999999D) return null;
+        return QuaternionUtil.getRotationBetween(gravityVector, axis);
+    }
+
+    /** getWorldRotationQuaternion for the view frame: takes gravityVector (not just the axis) onto world down. */
+    public static Quaternionf getWorldRotationQuaternion(Direction gravityDirection, Vec3 gravityVector) {
+        Quaternionf rotation = getWorldRotationQuaternion(gravityDirection);
+        Quaternionf tilt = getTilt(gravityVector, gravityDirection);
+        return tilt == null ? rotation : rotation.mul(tilt); // tilt first, then the snapped rotation
+    }
+
+    public static Vec3 viewPlayerToWorld(Vec3 vec, Direction gravityDirection, Vec3 gravityVector) {
+        Vec3 world = vecPlayerToWorld(vec, gravityDirection);
+        Quaternionf tilt = getTilt(gravityVector, gravityDirection);
+        return tilt == null ? world : new Vec3(world.toVector3f().rotate(tilt.conjugate()));
+    }
+
+    public static Vec3 viewWorldToPlayer(Vec3 vec, Direction gravityDirection, Vec3 gravityVector) {
+        Quaternionf tilt = getTilt(gravityVector, gravityDirection);
+        return vecWorldToPlayer(tilt == null ? vec : new Vec3(vec.toVector3f().rotate(tilt)), gravityDirection);
+    }
+
+    public static Vec3 viewPlayerToWorld(Vec3 vec, Entity entity) {
+        Direction gravityDirection = GravityChangerAPI.getGravityDirection(entity);
+        Vec3 gravityVector = GravityChangerAPI.getGravityVector(entity);
+        return isUpright(gravityDirection, gravityVector) ? vec : viewPlayerToWorld(vec, gravityDirection, gravityVector);
+    }
+
+    public static Vec3 viewWorldToPlayer(Vec3 vec, Entity entity) {
+        Direction gravityDirection = GravityChangerAPI.getGravityDirection(entity);
+        Vec3 gravityVector = GravityChangerAPI.getGravityVector(entity);
+        return isUpright(gravityDirection, gravityVector) ? vec : viewWorldToPlayer(vec, gravityDirection, gravityVector);
+    }
+
+    /** An entity's yaw/pitch (view frame) as world yaw/pitch. Unchanged under normal gravity. */
+    public static Vector2f rotPlayerToWorld(float yaw, float pitch, Entity entity) {
+        Direction gravityDirection = GravityChangerAPI.getGravityDirection(entity);
+        Vec3 gravityVector = GravityChangerAPI.getGravityVector(entity);
+        if (isUpright(gravityDirection, gravityVector)) return new Vector2f(yaw, pitch);
+        return vecToRot(viewPlayerToWorld(rotToVec(yaw, pitch), gravityDirection, gravityVector));
+    }
+
+    /**
+     * Walking input, built from the view-frame yaw, as snapped-frame velocity: turned into the view frame, then laid
+     * flat on the snapped floor at its original length, so you walk where you look at full speed. y passes through.
+     */
+    public static Vec3 viewInputToPlayer(Vec3 input, Entity entity) {
+        return viewInputToPlayer(input, GravityChangerAPI.getGravityDirection(entity), GravityChangerAPI.getGravityVector(entity));
+    }
+
+    public static Vec3 viewInputToPlayer(Vec3 input, Direction gravityDirection, Vec3 gravityVector) {
+        if (getTilt(gravityVector, gravityDirection) == null) return input;
+        Vec3 horizontal = new Vec3(input.x, 0, input.z);
+        Vec3 turned = vecWorldToPlayer(viewPlayerToWorld(horizontal, gravityDirection, gravityVector), gravityDirection);
+        Vec3 flat = new Vec3(turned.x, 0, turned.z);
+        double flatLength = flat.length();
+        if (flatLength < 1.0E-7D) return input; // can't happen while the tilt stays under ~48°
+        return flat.scale(horizontal.length() / flatLength).add(0, input.y, 0);
+    }
+
+    /** The view frame's up (away from the gravity vector) in snapped-frame coordinates: the direction a jump goes. */
+    public static Vec3 viewUpInPlayer(Entity entity) {
+        Direction gravityDirection = GravityChangerAPI.getGravityDirection(entity);
+        return vecWorldToPlayer(GravityChangerAPI.getGravityVector(entity).reverse(), gravityDirection);
+    }
+
+    /**
+     * Per unit of gravity, what to add to vanilla's pull (snapped-frame -y) so the total is along gravityVector,
+     * in snapped-frame coordinates; null for on-axis gravity, where there is nothing to add.
+     */
+    public static @Nullable Vec3 missingPull(Direction gravityDirection, Vec3 gravityVector) {
+        Vec3 pull = vecWorldToPlayer(gravityVector, gravityDirection);
+        Vec3 missing = new Vec3(pull.x, pull.y + 1, pull.z);
+        return missing.lengthSqr() < 1.0E-8D ? null : missing;
+    }
+
+    public static boolean isUpright(Direction gravityDirection, Vec3 gravityVector) {
+        return gravityDirection == Direction.DOWN && getTilt(gravityVector, gravityDirection) == null;
     }
 
     public static Quaternionf getCameraRotationQuaternion(Direction gravityDirection) {

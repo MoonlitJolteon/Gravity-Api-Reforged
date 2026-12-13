@@ -7,6 +7,7 @@ import dev.munebase.gravity_api.util.RotationUtil;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.entity.Entity;
 import org.joml.Quaternionf;
 import org.spongepowered.asm.mixin.Mixin;
@@ -46,10 +47,11 @@ public abstract class EntityRenderMixin {
     )
     private Quaternionf modifyExpressionValue_renderLabelIfPresent_getRotation_0(Quaternionf originalRotation, Entity entity) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection(entity);
-        if(gravityDirection == Direction.DOWN) {
+        Vec3 gravityVector = GravityChangerAPI.getGravityVector(entity);
+        if(RotationUtil.isUpright(gravityDirection, gravityVector)) {
             return originalRotation;
         }
-        Quaternionf quaternion = RotationUtil.getCameraRotationQuaternion(gravityDirection).conjugate();
+        Quaternionf quaternion = RotationUtil.getWorldRotationQuaternion(gravityDirection, gravityVector);
         return CompatMath.hamiltonProduct(quaternion,originalRotation);
     }
 }

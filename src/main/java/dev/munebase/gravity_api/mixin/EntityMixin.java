@@ -15,6 +15,7 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.projectile.Projectile;
@@ -155,10 +156,8 @@ public abstract class EntityMixin{
             cancellable = true
     )
     private void inject_getRotationVector(CallbackInfoReturnable<Vec3> cir) {
-        Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
-        if (gravityDirection == Direction.DOWN) return;
-
-        cir.setReturnValue(RotationUtil.vecPlayerToWorld(cir.getReturnValue(), gravityDirection));
+        // yaw/pitch are in the view frame (tilted onto off-axis gravity), so every look vector and raycast follows the camera
+        cir.setReturnValue(RotationUtil.viewPlayerToWorld(cir.getReturnValue(), (Entity)(Object)this));
     }
 
     @Shadow
@@ -228,11 +227,20 @@ public abstract class EntityMixin{
     )
     private Vec3 gravity_api$lookAtInPlayerFrame(Vec3 target, @Local(argsOnly = true) EntityAnchorArgument.Anchor anchor) {
         Entity self = (Entity) (Object) this;
-        Direction gravityDirection = GravityChangerAPI.getGravityDirection(self);
-        if (gravityDirection == Direction.DOWN) return target;
+        if (RotationUtil.isUpright(GravityChangerAPI.getGravityDirection(self), GravityChangerAPI.getGravityVector(self))) return target;
 
         Vec3 from = anchor == EntityAnchorArgument.Anchor.EYES ? this.getEyePosition() : this.position;
-        return anchor.apply(self).add(RotationUtil.vecWorldToPlayer(target.subtract(from), gravityDirection));
+        return anchor.apply(self).add(RotationUtil.viewWorldToPlayer(target.subtract(from), self));
+    }
+
+    // yaw is in the view frame; lay the player's walking input flat on the snapped floor (velocity's frame)
+    // shortcut: players only; mobs steer from world-space targets, so revisit with mob pathing under off-axis gravity.
+    @ModifyExpressionValue(
+            method = "moveRelative",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getInputVector(Lnet/minecraft/world/phys/Vec3;FF)Lnet/minecraft/world/phys/Vec3;")
+    )
+    private Vec3 gravity_api$inputAlongFloor(Vec3 input) {
+        return (Object) this instanceof Player ? RotationUtil.viewInputToPlayer(input, (Entity) (Object) this) : input;
     }
 
     // NeoForge's EntityTickEvent skips passengers, which tick through rideTick
@@ -714,12 +722,7 @@ public abstract class EntityMixin{
             )
     )
     private double redirect_getHorizontalFacing_getYaw_0(double rotation) {
-        Direction gravityDirection = GravityChangerAPI.getGravityDirection((Entity)(Object)this);
-        if (gravityDirection == Direction.DOWN) {
-            return rotation;
-        }
-
-        return RotationUtil.rotPlayerToWorld((float) rotation, this.getXRot(), gravityDirection).x;
+        return RotationUtil.rotPlayerToWorld((float) rotation, this.getXRot(), (Entity)(Object)this).x;
     }
 
     @Inject(

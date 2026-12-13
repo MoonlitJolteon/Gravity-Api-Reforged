@@ -40,14 +40,13 @@ public abstract class FishingBobberEntityMixin extends Entity {
             )
     )
     private void wrapOperation_init_(FishingHook fishingBobberEntity, double x, double y, double z, float yaw, float pitch, Operation<Void> original, Player thrower, Level world, int lureLevel, int luckOfTheSeaLevel) {
-        Direction gravityDirection = GravityChangerAPI.getGravityDirection(thrower);
-        if(gravityDirection == Direction.DOWN) {
+        if(RotationUtil.isUpright(GravityChangerAPI.getGravityDirection(thrower), GravityChangerAPI.getGravityVector(thrower))) {
             original.call(fishingBobberEntity, x, y, z, yaw, pitch);
             return;
         }
 
         Vec3 pos = thrower.getEyePosition();
-        Vector2f rot = RotationUtil.rotPlayerToWorld(yaw, pitch, gravityDirection);
+        Vector2f rot = RotationUtil.rotPlayerToWorld(yaw, pitch, thrower);
         original.call(fishingBobberEntity, pos.x, pos.y, pos.z, rot.x, rot.y);
     }
 

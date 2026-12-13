@@ -24,11 +24,7 @@ public abstract class PlayerEntityRendererMixin {
             ordinal = 0
     )
     private Vec3 modify_setupTransforms_Vec3d_0(Vec3 vec3d, AbstractClientPlayer abstractClientPlayerEntity, PoseStack matrixStack, float f, float g, float h, float scale) {
-        Direction gravityDirection = GravityChangerAPI.getGravityDirection(abstractClientPlayerEntity);
-        if(gravityDirection == Direction.DOWN) {
-            return vec3d;
-        }
-
-        return RotationUtil.vecWorldToPlayer(vec3d, gravityDirection);
+        // the model is posed in the view frame, so bring the look vector into that frame
+        return RotationUtil.viewWorldToPlayer(vec3d, abstractClientPlayerEntity);
     }
 }

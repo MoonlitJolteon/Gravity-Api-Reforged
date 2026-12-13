@@ -10,6 +10,7 @@ import net.minecraft.world.phys.Vec3;
 import dev.munebase.gravity_api.RotationAnimation;
 import dev.munebase.gravity_api.api.GravityChangerAPI;
 import dev.munebase.gravity_api.util.CompatMath;
+import dev.munebase.gravity_api.util.RotationUtil;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
@@ -57,12 +58,17 @@ public abstract class CameraMixin {
             return;
         }
         RotationAnimation animation = animationOptional.get();
-        if (gravityDirection == Direction.DOWN && !animation.isInAnimation()) {
+        Vec3 gravityVector = GravityChangerAPI.getGravityVector(entity);
+        if (RotationUtil.isUpright(gravityDirection, gravityVector) && !animation.isInAnimation()) {
             original.call(this, x, y, z);
             return;
         }
         long timeMs = entity.level().getGameTime()*50+(long)(storedTickDelta*50);
-        Quaternionf gravityRotation = animation.getCurrentGravityRotation(gravityDirection, timeMs).conjugate();
+        // the eye stays on the snapped axis, like getEyePosition: a tilted eye could poke out of the hitbox into walls
+        Quaternionf gravityRotation = animation.getCurrentGravityRotation(gravityDirection, gravityVector, timeMs);
+        Quaternionf tilt = RotationUtil.getTilt(gravityVector, gravityDirection);
+        if (tilt != null) gravityRotation.mul(tilt.conjugate());
+        gravityRotation.conjugate();
 
         // vanilla (and Sable) put the eye straight up in world space; move it along the gravity-relative up instead
         double currentCameraY = Mth.lerp(tickDelta, this.eyeHeightOld, this.eyeHeight);
@@ -92,9 +98,10 @@ public abstract class CameraMixin {
             Optional<RotationAnimation> animationOptional = GravityChangerAPI.getGravityAnimation(entity);
             if(animationOptional.isEmpty()) return;
             RotationAnimation animation = animationOptional.get();
-            if (gravityDirection == Direction.DOWN && !animation.isInAnimation()) return;
+            Vec3 gravityVector = GravityChangerAPI.getGravityVector(this.entity);
+            if (RotationUtil.isUpright(gravityDirection, gravityVector) && !animation.isInAnimation()) return;
             long timeMs = entity.level().getGameTime()*50+(long)(storedTickDelta*50);
-            Quaternionf rotation = animation.getCurrentGravityRotation(gravityDirection, timeMs).conjugate();
+            Quaternionf rotation = animation.getCurrentGravityRotation(gravityDirection, gravityVector, timeMs).conjugate();
             Quaternionf product = CompatMath.hamiltonProduct(rotation,this.rotation);
             this.rotation.set(product.x(), product.y(), product.z(), product.w());
         }

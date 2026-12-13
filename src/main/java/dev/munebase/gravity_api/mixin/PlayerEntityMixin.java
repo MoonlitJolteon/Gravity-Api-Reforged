@@ -187,11 +187,11 @@ public abstract class PlayerEntityMixin extends LivingEntity {
     private float wrapOperation_attack_getYaw_0(Player attacker, Operation<Float> original, Entity target) {
         Direction targetGravityDirection = GravityChangerAPI.getGravityDirection(target);
         Direction attackerGravityDirection = GravityChangerAPI.getGravityDirection(attacker);
-        if(targetGravityDirection == attackerGravityDirection) {
+        if(targetGravityDirection == attackerGravityDirection && RotationUtil.getTilt(GravityChangerAPI.getGravityVector(attacker), attackerGravityDirection) == null) {
             return original.call(attacker);
         }
 
-        return RotationUtil.rotWorldToPlayer(RotationUtil.rotPlayerToWorld(original.call(attacker), attacker.getXRot(), attackerGravityDirection), targetGravityDirection).x;
+        return RotationUtil.rotWorldToPlayer(RotationUtil.rotPlayerToWorld(original.call(attacker), attacker.getXRot(), attacker), targetGravityDirection).x;
     }
 
     @WrapOperation(
@@ -205,11 +205,11 @@ public abstract class PlayerEntityMixin extends LivingEntity {
     private float wrapOperation_attack_getYaw_1(Player attacker, Operation<Float> original, Entity target) {
         Direction targetGravityDirection = GravityChangerAPI.getGravityDirection(target);
         Direction attackerGravityDirection = GravityChangerAPI.getGravityDirection(attacker);
-        if(targetGravityDirection == attackerGravityDirection) {
+        if(targetGravityDirection == attackerGravityDirection && RotationUtil.getTilt(GravityChangerAPI.getGravityVector(attacker), attackerGravityDirection) == null) {
             return original.call(attacker);
         }
 
-        return RotationUtil.rotWorldToPlayer(RotationUtil.rotPlayerToWorld(original.call(attacker), attacker.getXRot(), attackerGravityDirection), targetGravityDirection).x;
+        return RotationUtil.rotWorldToPlayer(RotationUtil.rotPlayerToWorld(original.call(attacker), attacker.getXRot(), attacker), targetGravityDirection).x;
     }
 
     @WrapOperation(
@@ -221,12 +221,7 @@ public abstract class PlayerEntityMixin extends LivingEntity {
             )
     )
     private float wrapOperation_attack_getYaw_2(Player attacker, Operation<Float> original) {
-        Direction gravityDirection = GravityChangerAPI.getGravityDirection(attacker);
-        if(gravityDirection == Direction.DOWN) {
-            return original.call(attacker);
-        }
-
-        return RotationUtil.rotPlayerToWorld(original.call(attacker), attacker.getXRot(), gravityDirection).x;
+        return RotationUtil.rotPlayerToWorld(original.call(attacker), attacker.getXRot(), attacker).x;
     }
 
     @WrapOperation(
@@ -238,12 +233,7 @@ public abstract class PlayerEntityMixin extends LivingEntity {
             )
     )
     private float wrapOperation_attack_getYaw_3(Player attacker, Operation<Float> original) {
-        Direction gravityDirection = GravityChangerAPI.getGravityDirection(attacker);
-        if(gravityDirection == Direction.DOWN) {
-            return original.call(attacker);
-        }
-
-        return RotationUtil.rotPlayerToWorld(original.call(attacker), attacker.getXRot(), gravityDirection).x;
+        return RotationUtil.rotPlayerToWorld(original.call(attacker), attacker.getXRot(), attacker).x;
     }
 
     // 1.20.5+ builds pose-check boxes inline instead of via Entity#getBoundingBoxForPose

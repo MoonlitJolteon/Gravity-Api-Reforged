@@ -19,6 +19,11 @@ import net.minecraft.world.entity.Pose;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.entity.animal.FlyingAnimal;
+import net.minecraft.world.effect.MobEffects;
+import com.llamalad7.mixinextras.sugar.Local;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
+import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.*;
@@ -507,6 +512,56 @@ public abstract class LivingEntityMixin extends Entity {
         }
         Vec3 relative = RotationUtil.vecWorldToPlayer(sourcePos.subtract(self.position()), gravityDirection);
         original.call(self, relative.x, relative.z);
+    }
+
+    /*
+     * Ordinary land/air movement's last step: vanilla has subtracted gravity along the snapped axis and now applies drag,
+     * x0.91 sideways and x0.98 vertically in the snapped frame. Under off-axis gravity, for players: add the off-axis
+     * pull first (like vanilla's own), and in the air apply that drag along/across the gravity vector instead, so a
+     * jump away from the vector comes straight back down it instead of curving sideways.
+     */
+    @WrapOperation(method = "travel", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;setDeltaMovement(DDD)V", ordinal = 3))
+    private void gravity_api$dragAlongGravity(LivingEntity self, double x, double y, double z, Operation<Void> original, @Local(ordinal = 0) double gravity) {
+        if (!(self instanceof Player player) || player.getAbilities().flying || self.hasEffect(MobEffects.LEVITATION) || self instanceof FlyingAnimal) {
+            original.call(self, x, y, z);
+            return;
+        }
+        Direction gravityDirection = GravityChangerAPI.getGravityDirection(self);
+        Vec3 gravityVector = GravityChangerAPI.getGravityVector(self);
+        Vec3 missing = RotationUtil.missingPull(gravityDirection, gravityVector);
+        if (missing == null) {
+            original.call(self, x, y, z);
+            return;
+        }
+        Vec3 pull = missing.scale(gravity);
+        if (self.onGround()) {
+            // friction on a floor belongs to the floor's (snapped) frame: keep vanilla's, just add the missing pull
+            original.call(self, x + pull.x, y + pull.y, z + pull.z);
+            return;
+        }
+        // in the air vanilla's drag factors are exactly 0.91 and 0.98, so undo them, then redo them about the vector
+        Vec3 undragged = new Vec3(x / 0.91F, y / 0.98F, z / 0.91F).add(pull);
+        Vec3 along = RotationUtil.vecWorldToPlayer(gravityVector, gravityDirection);
+        Vec3 alongPart = along.scale(undragged.dot(along));
+        Vec3 dragged = alongPart.scale(0.98F).add(undragged.subtract(alongPart).scale(0.91F));
+        original.call(self, dragged.x, dragged.y, dragged.z);
+    }
+
+    // Under off-axis gravity a player jumps away from the gravity vector (view-frame up), not straight up the snapped axis
+    @WrapOperation(method = "jumpFromGround", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;setDeltaMovement(DDD)V"))
+    private void gravity_api$jumpAlongViewUp(LivingEntity self, double x, double y, double z, Operation<Void> original) {
+        if (!(self instanceof Player) || RotationUtil.getTilt(GravityChangerAPI.getGravityVector(self), GravityChangerAPI.getGravityDirection(self)) == null) {
+            original.call(self, x, y, z);
+            return;
+        }
+        Vec3 jump = RotationUtil.viewUpInPlayer(self).scale(y); // y is vanilla's jump speed
+        original.call(self, x + jump.x, jump.y, z + jump.z);
+    }
+
+    // the sprint-jump boost is built from yaw, like walking input
+    @ModifyArg(method = "jumpFromGround", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;addDeltaMovement(Lnet/minecraft/world/phys/Vec3;)V"))
+    private Vec3 gravity_api$sprintJumpAlongFloor(Vec3 boost) {
+        return (Object) this instanceof Player ? RotationUtil.viewInputToPlayer(boost, this) : boost;
     }
 
     @ModifyVariable(method = "calculateFallDamage", at = @At("HEAD"), ordinal = 0, argsOnly = true)

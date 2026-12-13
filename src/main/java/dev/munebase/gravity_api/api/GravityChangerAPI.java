@@ -43,6 +43,17 @@ public abstract class GravityChangerAPI {
         return Direction.DOWN;
     }
 
+    /**
+     * Returns the true pull on the entity as a unit world-space vector, which may be off-axis.
+     * getGravityDirection is this vector snapped to the nearest axis, and is what hitboxes, collision and the camera use.
+     */
+    public static Vec3 getGravityVector(Entity entity) {
+        if (EntityTags.canChangeGravity(entity)) {
+            return maybeGet(entity).map(GravityComponent::getGravityVector).orElse(new Vec3(0, -1, 0));
+        }
+        return new Vec3(0, -1, 0);
+    }
+
     public static List<Gravity> getGravityList(Entity entity) {
         if (EntityTags.canChangeGravity(entity)) {
             return maybeGet(entity)

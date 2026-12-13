@@ -58,8 +58,9 @@ public abstract class EntityRenderDispatcherMixin {
             return cameraOrientation; // pose is not rotated for these
         }
         Direction gravityDirection = GravityChangerAPI.getGravityDirection(entity);
-        if (gravityDirection == Direction.DOWN) return cameraOrientation;
-        return CompatMath.hamiltonProduct(RotationUtil.getCameraRotationQuaternion(gravityDirection).conjugate(), cameraOrientation);
+        Vec3 gravityVector = GravityChangerAPI.getGravityVector(entity);
+        if (RotationUtil.isUpright(gravityDirection, gravityVector)) return cameraOrientation;
+        return CompatMath.hamiltonProduct(RotationUtil.getWorldRotationQuaternion(gravityDirection, gravityVector), cameraOrientation);
     }
 
     @Inject(
@@ -81,7 +82,8 @@ public abstract class EntityRenderDispatcherMixin {
             if(animationOptional.isEmpty()) return;
             RotationAnimation animation = animationOptional.get();
             long timeMs = entity.level().getGameTime()*50+(long)(tickDelta*50);
-            matrices.mulPose(QuaternionUtil.inversed(animation.getCurrentGravityRotation(gravityDirection, timeMs)));
+            // the model tilts with the view frame; shadow and hitbox (below) stay on the snapped frame, like the real box
+            matrices.mulPose(QuaternionUtil.inversed(animation.getCurrentGravityRotation(gravityDirection, GravityChangerAPI.getGravityVector(entity), timeMs)));
         }
     }
 
