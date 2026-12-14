@@ -28,6 +28,7 @@
     "PersistentProjectileEntityMixin",
     "PistonBlockEntityMixin",
     "PlayerEntityMixin",
+    "ProjectileUtilMixin",
     "PlayerManagerMixin",
     "PointedDripstoneBlockMixin",
     "ProjectileEntityMixin",

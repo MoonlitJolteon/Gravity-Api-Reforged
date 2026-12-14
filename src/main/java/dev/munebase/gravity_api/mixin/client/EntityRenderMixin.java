@@ -47,7 +47,7 @@ public abstract class EntityRenderMixin {
     )
     private Quaternionf modifyExpressionValue_renderLabelIfPresent_getRotation_0(Quaternionf originalRotation, Entity entity) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection(entity);
-        Vec3 gravityVector = GravityChangerAPI.getGravityVector(entity);
+        Vec3 gravityVector = GravityChangerAPI.getViewGravityVector(entity);
         if(RotationUtil.isUpright(gravityDirection, gravityVector)) {
             return originalRotation;
         }

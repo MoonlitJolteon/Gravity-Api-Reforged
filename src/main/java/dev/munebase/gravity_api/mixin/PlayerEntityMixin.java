@@ -187,7 +187,7 @@ public abstract class PlayerEntityMixin extends LivingEntity {
     private float wrapOperation_attack_getYaw_0(Player attacker, Operation<Float> original, Entity target) {
         Direction targetGravityDirection = GravityChangerAPI.getGravityDirection(target);
         Direction attackerGravityDirection = GravityChangerAPI.getGravityDirection(attacker);
-        if(targetGravityDirection == attackerGravityDirection && RotationUtil.getTilt(GravityChangerAPI.getGravityVector(attacker), attackerGravityDirection) == null) {
+        if(targetGravityDirection == attackerGravityDirection && RotationUtil.getTilt(GravityChangerAPI.getViewGravityVector(attacker), attackerGravityDirection) == null) {
             return original.call(attacker);
         }
 
@@ -205,7 +205,7 @@ public abstract class PlayerEntityMixin extends LivingEntity {
     private float wrapOperation_attack_getYaw_1(Player attacker, Operation<Float> original, Entity target) {
         Direction targetGravityDirection = GravityChangerAPI.getGravityDirection(target);
         Direction attackerGravityDirection = GravityChangerAPI.getGravityDirection(attacker);
-        if(targetGravityDirection == attackerGravityDirection && RotationUtil.getTilt(GravityChangerAPI.getGravityVector(attacker), attackerGravityDirection) == null) {
+        if(targetGravityDirection == attackerGravityDirection && RotationUtil.getTilt(GravityChangerAPI.getViewGravityVector(attacker), attackerGravityDirection) == null) {
             return original.call(attacker);
         }
 

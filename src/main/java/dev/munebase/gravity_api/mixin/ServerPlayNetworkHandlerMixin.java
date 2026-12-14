@@ -10,6 +10,9 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.AABB;
+import java.util.List;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -240,5 +243,13 @@ public abstract class ServerPlayNetworkHandlerMixin {
         args.set(1,argVec.y);
         args.set(2,argVec.z);
 
+    }
+
+    // attacking/interacting is allowed within reach of the target's box; a tilted model's head leans out of it, so measure
+    // to its hit slices. Their union is a little larger than the body at the corners: slightly lenient, never stricter.
+    @WrapOperation(method = "handleInteract", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getBoundingBox()Lnet/minecraft/world/phys/AABB;"))
+    private AABB gravity_api$reachToHitSlices(Entity target, Operation<AABB> original) {
+        List<AABB> slices = RotationUtil.hitSlices(target);
+        return slices == null ? original.call(target) : RotationUtil.union(slices);
     }
 }

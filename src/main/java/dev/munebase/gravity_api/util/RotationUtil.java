@@ -9,6 +9,7 @@ import net.minecraft.core.Vec3i;
 import net.minecraft.util.Mth;
 import dev.munebase.gravity_api.api.GravityChangerAPI;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
@@ -253,15 +254,12 @@ public abstract class RotationUtil {
     }
 
     public static Vector2f vecToRot(double x, double y, double z) {
-        double sinPitch = -y;
-        double radPitch = Math.asin(sinPitch);
-        double cosPitch = Math.cos(radPitch);
-        double sinNegYaw = x / cosPitch;
-        double cosNegYaw = Mth.clamp(z / cosPitch, -1, 1);
-        double radNegYaw = Math.acos(cosNegYaw);
-        if(sinNegYaw < 0) radNegYaw = Math.PI * 2 - radNegYaw;
+        // clamp: a rotated unit vector can land just past +-1; atan2: no divide by cos(pitch), which is 0 looking straight up or down
+        // (either used to give NaN, and the NaN deltas poisoned yBodyRot/yHeadRot, making the model vanish)
+        double radPitch = Math.asin(Mth.clamp(-y, -1, 1));
+        double yaw = Math.toDegrees(Math.atan2(-x, z));
 
-        return new Vector2f(Mth.wrapDegrees((float)(-radNegYaw) / 0.017453292F), (float)(radPitch) / 0.017453292F);
+        return new Vector2f(Mth.wrapDegrees((float) yaw), (float) Math.toDegrees(radPitch));
     }
 
     public static Vector2f vecToRot(Vec3 vec3d) {
@@ -305,20 +303,20 @@ public abstract class RotationUtil {
 
     public static Vec3 viewPlayerToWorld(Vec3 vec, Entity entity) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection(entity);
-        Vec3 gravityVector = GravityChangerAPI.getGravityVector(entity);
+        Vec3 gravityVector = GravityChangerAPI.getViewGravityVector(entity);
         return isUpright(gravityDirection, gravityVector) ? vec : viewPlayerToWorld(vec, gravityDirection, gravityVector);
     }
 
     public static Vec3 viewWorldToPlayer(Vec3 vec, Entity entity) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection(entity);
-        Vec3 gravityVector = GravityChangerAPI.getGravityVector(entity);
+        Vec3 gravityVector = GravityChangerAPI.getViewGravityVector(entity);
         return isUpright(gravityDirection, gravityVector) ? vec : viewWorldToPlayer(vec, gravityDirection, gravityVector);
     }
 
     /** An entity's yaw/pitch (view frame) as world yaw/pitch. Unchanged under normal gravity. */
     public static Vector2f rotPlayerToWorld(float yaw, float pitch, Entity entity) {
         Direction gravityDirection = GravityChangerAPI.getGravityDirection(entity);
-        Vec3 gravityVector = GravityChangerAPI.getGravityVector(entity);
+        Vec3 gravityVector = GravityChangerAPI.getViewGravityVector(entity);
         if (isUpright(gravityDirection, gravityVector)) return new Vector2f(yaw, pitch);
         return vecToRot(viewPlayerToWorld(rotToVec(yaw, pitch), gravityDirection, gravityVector));
     }
@@ -328,7 +326,7 @@ public abstract class RotationUtil {
      * flat on the snapped floor at its original length, so you walk where you look at full speed. y passes through.
      */
     public static Vec3 viewInputToPlayer(Vec3 input, Entity entity) {
-        return viewInputToPlayer(input, GravityChangerAPI.getGravityDirection(entity), GravityChangerAPI.getGravityVector(entity));
+        return viewInputToPlayer(input, GravityChangerAPI.getGravityDirection(entity), GravityChangerAPI.getViewGravityVector(entity));
     }
 
     public static Vec3 viewInputToPlayer(Vec3 input, Direction gravityDirection, Vec3 gravityVector) {
@@ -355,6 +353,59 @@ public abstract class RotationUtil {
         Vec3 pull = vecWorldToPlayer(gravityVector, gravityDirection);
         Vec3 missing = new Vec3(pull.x, pull.y + 1, pull.z);
         return missing.lengthSqr() < 1.0E-8D ? null : missing;
+    }
+
+    /**
+     * A tilted model as boxes for being hit (arrows, crosshair picking, reach): the entity box stood up along its view
+     * frame like the model, cut into slices. Null when the model isn't tilted (then the plain bounding box is exact).
+     * Collision never uses these: it stays on the snapped box.
+     */
+    public static @Nullable List<AABB> hitSlices(Entity entity) {
+        if (!(entity instanceof LivingEntity)) return null;
+        Direction gravityDirection = GravityChangerAPI.getGravityDirection(entity);
+        Vec3 viewVector = GravityChangerAPI.getViewGravityVector(entity);
+        if (getTilt(viewVector, gravityDirection) == null) return null;
+        return bodySlices(entity.getBoundingBox(), gravityDirection, viewVector);
+    }
+
+    private static final int BODY_SLICES = 4;
+
+    /**
+     * A box's body stood up along gravityVector (pivoting at its feet, like the model) as a stack of axis-aligned world
+     * boxes, one per slice of its length, each clipped at the feet plane. Built around the box's centre so float
+     * rounding stays off big coordinates.
+     */
+    public static List<AABB> bodySlices(AABB box, Direction gravityDirection, Vec3 gravityVector) {
+        Quaternionf tilt = getTilt(gravityVector, gravityDirection);
+        if (tilt == null) return List.of(box);
+        Quaternionf untilt = tilt.conjugate(); // view frame -> world, applied after the snapped player -> world step
+        Vec3 centre = box.getCenter();
+        AABB local = boxWorldToPlayer(box.move(centre.reverse()), gravityDirection);
+        double feetX = (local.minX + local.maxX) / 2, feetY = local.minY, feetZ = (local.minZ + local.maxZ) / 2;
+        double halfX = local.getXsize() / 2, halfZ = local.getZsize() / 2, height = local.getYsize();
+        List<AABB> slices = new ArrayList<>(BODY_SLICES);
+        for (int i = 0; i < BODY_SLICES; i++) {
+            double y0 = height * i / BODY_SLICES, y1 = height * (i + 1) / BODY_SLICES;
+            double minX = Double.MAX_VALUE, minY = Double.MAX_VALUE, minZ = Double.MAX_VALUE;
+            double maxX = -Double.MAX_VALUE, maxY = -Double.MAX_VALUE, maxZ = -Double.MAX_VALUE;
+            for (int corner = 0; corner < 8; corner++) {
+                Vec3 c = new Vec3((corner & 1) == 0 ? -halfX : halfX, (corner & 2) == 0 ? y0 : y1, (corner & 4) == 0 ? -halfZ : halfZ);
+                // body (view frame) -> snapped frame: through world space and back
+                Vec3 snapped = vecWorldToPlayer(new Vec3(vecPlayerToWorld(c, gravityDirection).toVector3f().rotate(untilt)), gravityDirection);
+                minX = Math.min(minX, snapped.x); minY = Math.min(minY, snapped.y); minZ = Math.min(minZ, snapped.z);
+                maxX = Math.max(maxX, snapped.x); maxY = Math.max(maxY, snapped.y); maxZ = Math.max(maxZ, snapped.z);
+            }
+            AABB slice = new AABB(feetX + minX, feetY + Math.max(minY, 0.0D), feetZ + minZ, feetX + maxX, feetY + maxY, feetZ + maxZ);
+            slices.add(boxPlayerToWorld(slice, gravityDirection).move(centre));
+        }
+        return slices;
+    }
+
+    /** The smallest box holding every slice. */
+    public static AABB union(List<AABB> boxes) {
+        AABB result = boxes.get(0);
+        for (int i = 1; i < boxes.size(); i++) result = result.minmax(boxes.get(i));
+        return result;
     }
 
     public static boolean isUpright(Direction gravityDirection, Vec3 gravityVector) {

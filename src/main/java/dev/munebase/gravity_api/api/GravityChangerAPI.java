@@ -54,6 +54,17 @@ public abstract class GravityChangerAPI {
         return new Vec3(0, -1, 0);
     }
 
+    /**
+     * The frame the camera, look direction, model and walking input use. Under off-axis gravity this is the snapped
+     * axis while the entity is on the ground, and getGravityVector while it is airborne.
+     */
+    public static Vec3 getViewGravityVector(Entity entity) {
+        if (EntityTags.canChangeGravity(entity)) {
+            return maybeGet(entity).map(GravityComponent::getViewGravityVector).orElse(new Vec3(0, -1, 0));
+        }
+        return new Vec3(0, -1, 0);
+    }
+
     public static List<Gravity> getGravityList(Entity entity) {
         if (EntityTags.canChangeGravity(entity)) {
             return maybeGet(entity)

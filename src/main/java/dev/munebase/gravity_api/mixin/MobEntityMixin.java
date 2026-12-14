@@ -9,9 +9,12 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.phys.AABB;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
+
+import java.util.List;
 
 @Mixin(Mob.class)
 public abstract class MobEntityMixin {
@@ -98,5 +101,16 @@ public abstract class MobEntityMixin {
         }
 
         return entity.getEyePosition().z;
+    }
+
+    // melee reach tests the target's hitbox; a tilted target is only reachable where its model is
+    @WrapOperation(method = "isWithinMeleeAttackRange", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/phys/AABB;intersects(Lnet/minecraft/world/phys/AABB;)Z"))
+    private boolean gravity_api$meleeHitSlices(AABB attackBox, AABB hitbox, Operation<Boolean> original, LivingEntity target) {
+        List<AABB> slices = target.isPassenger() ? null : RotationUtil.hitSlices(target); // a passenger's hitbox includes its vehicle
+        if (slices == null) return original.call(attackBox, hitbox);
+        for (AABB slice : slices) {
+            if (original.call(attackBox, slice)) return true;
+        }
+        return false;
     }
 }

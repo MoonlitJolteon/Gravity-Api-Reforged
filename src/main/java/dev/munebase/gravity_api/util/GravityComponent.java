@@ -42,6 +42,9 @@ public interface GravityComponent {
     /** Applied unit world-space pull, possibly off-axis. getGravityDirection is this snapped to an axis for collision. */
     Vec3 getGravityVector();
 
+    /** The frame the view, look direction, model and walking input use: getGravityVector while airborne, the snapped axis on the ground. */
+    Vec3 getViewGravityVector();
+
     List<Gravity> getGravity();
 
     boolean getInvertGravity();

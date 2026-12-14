@@ -58,7 +58,7 @@ public abstract class CameraMixin {
             return;
         }
         RotationAnimation animation = animationOptional.get();
-        Vec3 gravityVector = GravityChangerAPI.getGravityVector(entity);
+        Vec3 gravityVector = GravityChangerAPI.getViewGravityVector(entity);
         if (RotationUtil.isUpright(gravityDirection, gravityVector) && !animation.isInAnimation()) {
             original.call(this, x, y, z);
             return;
@@ -98,7 +98,7 @@ public abstract class CameraMixin {
             Optional<RotationAnimation> animationOptional = GravityChangerAPI.getGravityAnimation(entity);
             if(animationOptional.isEmpty()) return;
             RotationAnimation animation = animationOptional.get();
-            Vec3 gravityVector = GravityChangerAPI.getGravityVector(this.entity);
+            Vec3 gravityVector = GravityChangerAPI.getViewGravityVector(this.entity);
             if (RotationUtil.isUpright(gravityDirection, gravityVector) && !animation.isInAnimation()) return;
             long timeMs = entity.level().getGameTime()*50+(long)(storedTickDelta*50);
             Quaternionf rotation = animation.getCurrentGravityRotation(gravityDirection, gravityVector, timeMs).conjugate();

@@ -272,6 +272,11 @@ public class GravityDirectionComponent implements GravityComponent {
     }
 
     @Override
+    public Vec3 getViewGravityVector() {
+        return getGravityVector(); // the view tilts with gravity on the ground too; only collision is snapped
+    }
+
+    @Override
     public Vec3 getGravityVector() {
         return canChangeGravity() ? gravityVector : DOWN;
     }

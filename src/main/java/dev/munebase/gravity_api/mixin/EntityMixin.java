@@ -227,7 +227,7 @@ public abstract class EntityMixin{
     )
     private Vec3 gravity_api$lookAtInPlayerFrame(Vec3 target, @Local(argsOnly = true) EntityAnchorArgument.Anchor anchor) {
         Entity self = (Entity) (Object) this;
-        if (RotationUtil.isUpright(GravityChangerAPI.getGravityDirection(self), GravityChangerAPI.getGravityVector(self))) return target;
+        if (RotationUtil.isUpright(GravityChangerAPI.getGravityDirection(self), GravityChangerAPI.getViewGravityVector(self))) return target;
 
         Vec3 from = anchor == EntityAnchorArgument.Anchor.EYES ? this.getEyePosition() : this.position;
         return anchor.apply(self).add(RotationUtil.viewWorldToPlayer(target.subtract(from), self));

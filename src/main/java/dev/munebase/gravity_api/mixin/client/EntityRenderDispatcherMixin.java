@@ -14,6 +14,7 @@ import dev.munebase.gravity_api.util.EntityTags;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.core.BlockPos;
@@ -36,6 +37,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.util.List;
 import java.util.Optional;
 
 @Mixin(EntityRenderDispatcher.class)
@@ -58,7 +60,7 @@ public abstract class EntityRenderDispatcherMixin {
             return cameraOrientation; // pose is not rotated for these
         }
         Direction gravityDirection = GravityChangerAPI.getGravityDirection(entity);
-        Vec3 gravityVector = GravityChangerAPI.getGravityVector(entity);
+        Vec3 gravityVector = GravityChangerAPI.getViewGravityVector(entity);
         if (RotationUtil.isUpright(gravityDirection, gravityVector)) return cameraOrientation;
         return CompatMath.hamiltonProduct(RotationUtil.getWorldRotationQuaternion(gravityDirection, gravityVector), cameraOrientation);
     }
@@ -83,7 +85,7 @@ public abstract class EntityRenderDispatcherMixin {
             RotationAnimation animation = animationOptional.get();
             long timeMs = entity.level().getGameTime()*50+(long)(tickDelta*50);
             // the model tilts with the view frame; shadow and hitbox (below) stay on the snapped frame, like the real box
-            matrices.mulPose(QuaternionUtil.inversed(animation.getCurrentGravityRotation(gravityDirection, GravityChangerAPI.getGravityVector(entity), timeMs)));
+            matrices.mulPose(QuaternionUtil.inversed(animation.getCurrentGravityRotation(gravityDirection, GravityChangerAPI.getViewGravityVector(entity), timeMs)));
         }
     }
 
@@ -204,6 +206,18 @@ public abstract class EntityRenderDispatcherMixin {
         }
 
         return RotationUtil.boxWorldToPlayer(box, gravityDirection);
+    }
+
+    // F3+B: also outline a tilted model's hit slices (yellow); the pose here is the snapped frame, like the box above
+    @Inject(method = "renderHitbox", at = @At("TAIL"))
+    private static void gravity_api$renderHitSlices(PoseStack matrices, VertexConsumer vertices, Entity entity, float tickDelta, float red, float green, float blue, CallbackInfo ci) {
+        List<AABB> slices = RotationUtil.hitSlices(entity);
+        if (slices == null) return;
+        Direction gravityDirection = GravityChangerAPI.getGravityDirection(entity);
+        for (AABB slice : slices) {
+            AABB local = RotationUtil.boxWorldToPlayer(slice.move(-entity.getX(), -entity.getY(), -entity.getZ()), gravityDirection);
+            LevelRenderer.renderLineBox(matrices, vertices, local, 1.0F, 1.0F, 0.0F, 1.0F);
+        }
     }
 
     // 1.21 passes the view vector straight into scale() instead of storing it, so modify the call's value

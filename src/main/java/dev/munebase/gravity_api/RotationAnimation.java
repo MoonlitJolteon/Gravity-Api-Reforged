@@ -34,7 +34,9 @@ public class RotationAnimation {
         
         Validate.notNull(entity);
         
-        Vec3 newLookingDirection = getNewLookingDirection(newVector, prevGravity, prevVector, entity);
+        Vec3 newLookingDirection = rotateView
+                ? getNewLookingDirection(newVector, prevGravity, prevVector, entity)
+                : RotationUtil.viewPlayerToWorld(RotationUtil.rotToVec(entity.getYRot(), entity.getXRot()), prevGravity, prevVector);
 
         Quaternionf oldViewRotation = QuaternionUtil.getViewRotation(entity.getXRot(), entity.getYRot());
 
